@@ -12,6 +12,7 @@ import {
 let server: Server;
 let baseUrl = '';
 let chatRequests = 0;
+let embeddingRaw = '';
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -54,12 +55,14 @@ function sendSse(res: ServerResponse, deltas: string[]): void {
 beforeAll(async () => {
   server = createServer(async (req, res) => {
     const url = req.url ?? '';
-    const body = JSON.parse((await readBody(req)) || '{}');
+    const raw = await readBody(req);
+    const body = JSON.parse(raw || '{}');
     if (req.headers.authorization !== 'Bearer test-key') {
       sendJson(res, 401, { error: 'unauthorized' });
       return;
     }
     if (url === '/v1/embeddings') {
+      embeddingRaw = raw;
       sendJson(res, 200, {
         data: body.input.map((_: string, i: number) => ({ embedding: [i + 1, 0, 0, 0] }))
       });
@@ -240,6 +243,13 @@ describe('embedTexts', () => {
     const vectors = await embedTexts({ ...auth, model: 'emb', input: ['a', 'b'] });
     expect(vectors).toHaveLength(2);
     expect(vectors[1]).toEqual([2, 0, 0, 0]);
+  });
+
+  it('never serializes control characters or lone surrogates', async () => {
+    await embedTexts({ ...auth, model: 'emb', input: ['ok\u0000\u0007\uD800bad'] });
+    expect(embeddingRaw).not.toContain('\\u0000');
+    expect(embeddingRaw.toLowerCase()).not.toContain('\\ud800');
+    expect(embeddingRaw).toContain('ok');
   });
 });
 

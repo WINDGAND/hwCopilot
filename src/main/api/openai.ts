@@ -61,6 +61,26 @@ async function request(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/**
+ * PDF text extraction can leave control characters or lone UTF-16 surrogates.
+ * Strict server-side JSON parsers reject the escaped form with a misleading
+ * "request body is not valid JSON", so normalize before serializing.
+ */
+function sanitizeText(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '�');
+}
+
+function sanitizeContent(content: ChatMessage['content']): ChatMessage['content'] {
+  if (typeof content === 'string') return sanitizeText(content);
+  return content.map((part) => (part.type === 'text' ? { ...part, text: sanitizeText(part.text) } : part));
+}
+
+function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => ({ ...message, content: sanitizeContent(message.content) }));
+}
+
 async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -110,7 +130,7 @@ export async function* streamChat(options: ChatOptions): AsyncGenerator<string> 
     signal: requestSignal(options, options.signal),
     body: JSON.stringify({
       model: options.model,
-      messages: options.messages,
+      messages: sanitizeMessages(options.messages),
       stream: true,
       ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
     })
@@ -173,7 +193,7 @@ export async function completeChat(options: ChatOptions): Promise<string> {
     signal: requestSignal(options, options.signal),
     body: JSON.stringify({
       model: options.model,
-      messages: options.messages,
+      messages: sanitizeMessages(options.messages),
       stream: false,
       ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
     })
@@ -196,11 +216,16 @@ export async function completeChat(options: ChatOptions): Promise<string> {
 export async function embedTexts(
   options: ApiOptions & { model: string; input: string[]; signal?: AbortSignal }
 ): Promise<number[][]> {
+  const bodyText = JSON.stringify({
+    model: options.model,
+    input: options.input.map(sanitizeText)
+  });
   const response = await request(endpoint(options.baseUrl, '/embeddings'), {
     method: 'POST',
     headers: headers(options.apiKey),
     signal: requestSignal(options, options.signal),
-    body: JSON.stringify({ model: options.model, input: options.input })
+    // Send raw UTF-8 bytes so the server's Content-Length always matches.
+    body: new TextEncoder().encode(bodyText)
   });
 
   if (!response.ok) throw new ApiError(response.status, await response.text());

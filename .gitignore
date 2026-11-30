@@ -1,0 +1,7 @@
+node_modules/
+out/
+dist/
+resources/*.png
+build/icon.png
+*.log
+.superpowers/

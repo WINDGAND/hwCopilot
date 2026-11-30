@@ -1,9 +1,7 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { readFile } from 'node:fs/promises';
-// Pin pdfjs-dist v3 (the last release with a CommonJS legacy build) because
-// Electron's main/utility processes are bundled as CJS: v4's legacy build is
-// ESM-only and would throw ERR_REQUIRE_ESM at runtime.
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.js';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export interface ExtractedPage {
   pageNumber: number;
@@ -11,7 +9,51 @@ export interface ExtractedPage {
   needsOcr: boolean;
 }
 
+type PdfjsModule = {
+  getDocument: (options: {
+    data: Uint8Array;
+    useSystemFonts?: boolean;
+    isEvalSupported?: boolean;
+  }) => { promise: Promise<any> };
+};
+
+let pdfjsPromise: Promise<PdfjsModule> | null = null;
+
+function loadPdfjs(): Promise<PdfjsModule> {
+  if (!pdfjsPromise) {
+    const specifier =
+      typeof __dirname === 'string' && __dirname.includes('app.asar')
+        ? pathToFileURL(
+            join(
+              process.resourcesPath,
+              'app.asar.unpacked',
+              'node_modules',
+              'pdfjs-dist',
+              'legacy',
+              'build',
+              'pdf.mjs'
+            )
+          ).href
+        : 'pdfjs-dist/legacy/build/pdf.mjs';
+    // Keep import() out of the bundler's CJS transform: Node supports dynamic
+    // import of ESM from CommonJS, which is how Electron's main/worker runs.
+    const dynamicImport = new Function('specifier', 'return import(specifier)') as (
+      value: string
+    ) => Promise<PdfjsModule>;
+    // Test runners evaluate modules in a VM context that has no dynamic
+    // import callback; their SSR transform can still resolve this fallback.
+    pdfjsPromise = dynamicImport(specifier).catch((error: unknown) => {
+      if (error instanceof Error && error.message.includes('dynamic import callback')) {
+        return import(specifier) as Promise<PdfjsModule>;
+      }
+      throw error;
+    });
+  }
+  return pdfjsPromise;
+}
+
 async function openDocument(filePath: string) {
+  const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await readFile(filePath));
   return pdfjs.getDocument({ data, useSystemFonts: true, isEvalSupported: false }).promise;
 }
@@ -25,7 +67,7 @@ export async function extractPdf(filePath: string): Promise<{ pageCount: number;
     const page = await doc.getPage(pageNumber);
     const content = await page.getTextContent();
     const text = content.items
-      .map((item) => {
+      .map((item: { str?: string; hasEOL?: boolean }) => {
         if (!('str' in item)) return '';
         return item.str + (item.hasEOL ? '\n' : '');
       })

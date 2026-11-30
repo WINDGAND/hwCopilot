@@ -1894,6 +1894,7 @@ export const SYSTEM_PROMPT = `你是一名解题助手。用户会给你一张�
 8. 资料不足或与题目无关时，照常依据自身知识作答，【引用】写「无」。
 9. 不要用代码块包裹答案；不要在【答案】里写「答案：」。
 10. 题干残缺或图片不清时尽力作答，并在【解析】中注明不确定之处。
+11. 判断题写「正确/错误」并给出必要依据；其他题型按题目要求给出结论与必要依据。
 
 示例一（带资料的选择题）：
 【答案】
@@ -1990,7 +1991,7 @@ export function buildQuestionMessages(imageDataUrl: string): ChatMessage[] {
 - [ ] **Step 4: 运行提示词测试**
 
 Run: `npm test -- tests/unit/prompt.test.ts`
-Expected: `7 passed`。
+Expected: `8 passed`。
 
 - [ ] **Step 5: 编写字色判定失败测试**
 
@@ -2090,7 +2091,7 @@ export function decideTextColor(
 - [ ] **Step 8: 运行全部测试**
 
 Run: `npm test -- tests/unit/prompt.test.ts tests/unit/contrast.test.ts`
-Expected: `15 passed`。
+Expected: `20 passed`。
 
 - [ ] **Step 9: 提交（如允许）**
 
@@ -2517,7 +2518,7 @@ export async function transcribeImage(
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `npm test -- tests/unit/api.test.ts`
-Expected: `8 passed`。
+Expected: `7 passed`。
 
 - [ ] **Step 5: 提交（如允许）**
 

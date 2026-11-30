@@ -11,6 +11,7 @@ import { writeClipboard } from '../answer/clipboard';
 let panelWindow: BrowserWindow | null = null;
 let currentState: PanelState | null = null;
 let samplingTimer: NodeJS.Timeout | null = null;
+let samplingInFlight = false;
 let lastDecision: ColorDecision | null = null;
 let lastColor: PanelColor | null = null;
 
@@ -39,7 +40,10 @@ function positionForHeight(
 }
 
 function ensurePanelWindow(state: AppState): BrowserWindow {
-  if (panelWindow && !panelWindow.isDestroyed()) return panelWindow;
+  if (panelWindow && !panelWindow.isDestroyed()) {
+    panelWindow.setIgnoreMouseEvents(true, { forward: true });
+    return panelWindow;
+  }
 
   const height = 220;
   const position = positionForHeight(state, displayForCursor(), height);
@@ -78,17 +82,21 @@ function ensurePanelWindow(state: AppState): BrowserWindow {
 }
 
 async function captureDisplayThumb(display: Electron.Display): Promise<Electron.NativeImage | null> {
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: {
-      width: Math.max(1, Math.ceil(display.size.width / 2)),
-      height: Math.max(1, Math.ceil(display.size.height / 2))
-    }
-  });
-  if (sources.length === 0) return null;
-  const source =
-    sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[0];
-  return source?.thumbnail ?? null;
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: Math.max(1, Math.ceil(display.size.width / 2)),
+        height: Math.max(1, Math.ceil(display.size.height / 2))
+      }
+    });
+    if (sources.length === 0) return null;
+    const source =
+      sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[0];
+    return source?.thumbnail ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function sampleAndSend(state: AppState, win: BrowserWindow, initial: boolean): Promise<void> {
@@ -139,7 +147,13 @@ async function sampleAndSend(state: AppState, win: BrowserWindow, initial: boole
 function startSampling(state: AppState, win: BrowserWindow): void {
   if (samplingTimer) clearInterval(samplingTimer);
   samplingTimer = setInterval(() => {
-    if (!win.isDestroyed() && win.isVisible()) void sampleAndSend(state, win, false);
+    if (samplingInFlight) return;
+    if (!win.isDestroyed() && win.isVisible()) {
+      samplingInFlight = true;
+      void sampleAndSend(state, win, false).finally(() => {
+        samplingInFlight = false;
+      });
+    }
   }, 2000);
 }
 
@@ -148,6 +162,7 @@ export async function showPanelWindow(state: AppState, initial: PanelState): Pro
   lastDecision = null;
   lastColor = null;
   const win = ensurePanelWindow(state);
+  win.setBounds(positionForHeight(state, displayForCursor(), win.getBounds().height));
   const ready = !win.webContents.isLoadingMainFrame();
   const present = async (): Promise<void> => {
     await sampleAndSend(state, win, true);
@@ -169,7 +184,10 @@ export function updatePanelState(state: AppState, next: PanelState): void {
 export function hidePanelWindow(state: AppState): void {
   if (samplingTimer) clearInterval(samplingTimer);
   samplingTimer = null;
-  if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide();
+  if (panelWindow && !panelWindow.isDestroyed()) {
+    panelWindow.setIgnoreMouseEvents(true, { forward: true });
+    panelWindow.hide();
+  }
   void state;
 }
 
@@ -178,6 +196,7 @@ export function registerPanelIpc(state: AppState): void {
 
   ipcMain.on(CH.panelResize, (_event, height: number) => {
     if (!panelWindow || panelWindow.isDestroyed()) return;
+    if (!Number.isFinite(height)) return;
     const display = screen.getDisplayMatching(panelWindow.getBounds());
     const maxHeight = Math.floor(display.workArea.height * 0.6);
     const nextHeight = Math.max(80, Math.min(Math.round(height), maxHeight));

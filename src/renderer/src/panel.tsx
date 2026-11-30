@@ -12,6 +12,7 @@ function PanelApp(): JSX.Element {
     backdropOpacity: 0
   });
   const root = useRef<HTMLDivElement>(null);
+  const interactive = useRef(false);
 
   useEffect(() => {
     const offState = window.api.panel.onState((value) => setState(value as PanelState));
@@ -37,12 +38,22 @@ function PanelApp(): JSX.Element {
   }, []);
 
   useEffect(() => {
+    const updateInteractive = (value: boolean): void => {
+      if (interactive.current === value) return;
+      interactive.current = value;
+      window.api.panel.setInteractive(value);
+    };
     const onMove = (event: MouseEvent): void => {
       const target = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
-      window.api.panel.setInteractive(Boolean(target?.closest('[data-interactive]')));
+      updateInteractive(Boolean(target?.closest('[data-interactive]')));
     };
+    const onLeave = (): void => updateInteractive(false);
     window.addEventListener('mousemove', onMove);
-    return () => window.removeEventListener('mousemove', onMove);
+    window.addEventListener('mouseleave', onLeave);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseleave', onLeave);
+    };
   }, []);
 
   if (!state) return <div ref={root} />;

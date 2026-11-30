@@ -6,7 +6,7 @@
 
 **Architecture:** Electron 主进程持有全部关键状态（窗口、热键、剪贴板、SQLite、模型调用、流式解析），渲染进程只做界面；PDF 解析/OCR/embedding 在 `utilityProcess` 中执行，结果回传主进程落库。资料库按库隔离，每库 ≤ 50 个 PDF；检索使用 sqlite-vec，回答按「答案 / 解析 / 引用」三段流式解析，答案段完成即写剪贴板。
 
-**Tech Stack:** Electron 33、electron-vite、TypeScript、React 18、better-sqlite3、sqlite-vec、pdfjs-dist、@napi-rs/canvas、Vitest、Playwright、electron-builder。
+**Tech Stack:** Electron 32、electron-vite、TypeScript、React 18、better-sqlite3、sqlite-vec、pdfjs-dist、@napi-rs/canvas、Vitest、Playwright、electron-builder。
 
 ## Global Constraints
 

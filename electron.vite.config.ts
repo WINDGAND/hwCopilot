@@ -9,7 +9,10 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: { index: r('src/main/index.ts') }
+        input: {
+          index: r('src/main/index.ts'),
+          ingestWorker: r('src/main/rag/ingestWorker.ts')
+        }
       }
     }
   },

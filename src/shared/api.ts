@@ -34,6 +34,12 @@ export interface PreloadApi {
     saveConfig(config: import('./types').AppConfig): Promise<import('./ipc').SaveConfigResult>;
     saveApiKey(key: string): Promise<void>;
     testConnection(role: 'chat' | 'vision' | 'embedding'): Promise<import('./ipc').ConnectionResult>;
+    createChat(libraryIds: string[]): Promise<import('./types').ChatRecord>;
+    selectChat(chatId: string): Promise<void>;
+    getMessages(chatId: string): Promise<import('./types').MessageRecord[]>;
+    searchMessages(query: string): Promise<import('./types').MessageRecord[]>;
+    copyText(text: string): Promise<void>;
+    onMessageUpdated(callback: (payload: import('./ipc').MessageUpdated) => void): () => void;
     onStateChanged(callback: () => void): () => void;
     onProgress(callback: (event: import('./ipc').ProgressEvent) => void): () => void;
   };

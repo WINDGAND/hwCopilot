@@ -1,4 +1,4 @@
-import { dialog, ipcMain } from 'electron';
+import { clipboard, dialog, ipcMain } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -21,7 +21,8 @@ import {
   resetLibraryIndex,
   updateDocumentStatus
 } from '../db/catalog';
-import { listChats } from '../db/chats';
+import { createChat, listChats } from '../db/chats';
+import { listMessages, searchMessages } from '../db/messages';
 import { recreateVectorTable } from '../db/database';
 import { LIMITS } from '../../shared/constants';
 import { completeChat, embedTexts, extractQuestion } from '../api/openai';
@@ -237,4 +238,32 @@ export function registerMainIpc(deps: MainIpcDeps): void {
       }
     }
   );
+
+  ipcMain.handle(CH.mainCreateChat, (_event, libraryIds: string[]) => {
+    const db = requireDb(deps);
+    const existing = new Set(listLibraries(db).map((library) => library.id));
+    const valid = (libraryIds ?? []).filter((id) => existing.has(id));
+    if (valid.length === 0) throw new Error('至少选择一个资料库');
+    const chat = createChat(db, valid);
+    deps.state.activeChatId = chat.id;
+    deps.notify();
+    return chat;
+  });
+
+  ipcMain.handle(CH.mainSelectChat, (_event, chatId: string) => {
+    deps.state.activeChatId = chatId;
+    deps.notify();
+  });
+
+  ipcMain.handle(CH.mainGetMessages, (_event, chatId: string) => listMessages(requireDb(deps), chatId));
+
+  ipcMain.handle(CH.mainSearchMessages, (_event, query: string) => {
+    const trimmed = String(query ?? '').trim();
+    if (trimmed.length < 3) return [];
+    return searchMessages(requireDb(deps), trimmed);
+  });
+
+  ipcMain.handle(CH.mainCopyText, (_event, text: string) => {
+    clipboard.writeText(String(text ?? ''));
+  });
 }

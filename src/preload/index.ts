@@ -48,6 +48,16 @@ contextBridge.exposeInMainWorld('api', {
     saveConfig: (config: unknown) => ipcRenderer.invoke(CH.mainSaveConfig, config),
     saveApiKey: (key: string) => ipcRenderer.invoke(CH.mainSaveApiKey, key),
     testConnection: (role: string) => ipcRenderer.invoke(CH.mainTestConnection, role),
+    createChat: (libraryIds: string[]) => ipcRenderer.invoke(CH.mainCreateChat, libraryIds),
+    selectChat: (chatId: string) => ipcRenderer.invoke(CH.mainSelectChat, chatId),
+    getMessages: (chatId: string) => ipcRenderer.invoke(CH.mainGetMessages, chatId),
+    searchMessages: (query: string) => ipcRenderer.invoke(CH.mainSearchMessages, query),
+    copyText: (text: string) => ipcRenderer.invoke(CH.mainCopyText, text),
+    onMessageUpdated: (callback: (payload: { chatId: string }) => void) => {
+      const listener = (_event: unknown, payload: { chatId: string }): void => callback(payload);
+      ipcRenderer.on(CH.mainMessageUpdated, listener);
+      return () => ipcRenderer.off(CH.mainMessageUpdated, listener);
+    },
     onStateChanged: (callback: () => void) => {
       const listener = (): void => callback();
       ipcRenderer.on(CH.mainStateChanged, listener);

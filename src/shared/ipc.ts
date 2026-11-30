@@ -33,7 +33,13 @@ export const CH = {
   mainReindexLibrary: 'main:reindex-library',
   mainSaveConfig: 'main:save-config',
   mainSaveApiKey: 'main:save-api-key',
-  mainTestConnection: 'main:test-connection'
+  mainTestConnection: 'main:test-connection',
+  mainCreateChat: 'main:create-chat',
+  mainSelectChat: 'main:select-chat',
+  mainGetMessages: 'main:get-messages',
+  mainSearchMessages: 'main:search-messages',
+  mainCopyText: 'main:copy-text',
+  mainMessageUpdated: 'main:message-updated'
 } as const;
 
 export interface PanelColor {
@@ -88,4 +94,8 @@ export interface SaveConfigResult {
 
 export interface SearchResult {
   messages: MessageRecord[];
+}
+
+export interface MessageUpdated {
+  chatId: string;
 }

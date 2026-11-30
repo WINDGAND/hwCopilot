@@ -1,5 +1,18 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, safeStorage, Tray } from 'electron';
-import { join } from 'node:path';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  net,
+  protocol,
+  safeStorage,
+  Tray
+} from 'electron';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { loadConfig, saveConfig } from './config';
 import { createSecretStore, type SecretStore } from './secrets';
 import { Db } from './db/database';
@@ -8,7 +21,7 @@ import { createTray } from './tray';
 import { HotkeyManager } from './hotkeys';
 import { registerOverlayIpc, selectRegion } from './windows/overlay';
 import { hideInputWindow, registerInputIpc, showInputWindow } from './windows/input';
-import { hidePanelWindow, registerPanelIpc, showPanelWindow } from './windows/panel';
+import { hidePanelWindow, registerPanelIpc, showPanelWindow, updatePanelState } from './windows/panel';
 import { IngestManager } from './rag/ingestManager';
 import { spawnIngestWorker } from './rag/utilitySpawn';
 import { persistIngestResult } from './rag/persist';
@@ -18,9 +31,17 @@ import {
   resetProcessingToPending,
   updateDocumentStatus
 } from './db/catalog';
+import { listMessages } from './db/messages';
 import { registerMainIpc } from './ipc/mainHandlers';
+import { askQuestion, type OrchestratorDeps } from './answer/orchestrator';
+import { streamChatWithRetry, embedTexts, extractQuestion } from './api/openai';
+import { writeClipboard } from './answer/clipboard';
 import { CH } from '../shared/ipc';
-import type { AppConfig } from '../shared/types';
+import type { AppConfig, PanelState } from '../shared/types';
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app-image', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+]);
 
 const state = createAppState();
 let mainWindow: BrowserWindow | null = null;
@@ -90,6 +111,23 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   app.whenReady().then(() => {
+    protocol.handle('app-image', (request) => {
+      const url = new URL(request.url);
+      let filePath: string;
+      try {
+        filePath = decodeURIComponent(url.pathname.slice(1));
+      } catch {
+        return new Response('bad request', { status: 400 });
+      }
+      const userData = app.getPath('userData');
+      const resolved = resolve(filePath);
+      const rel = relative(userData, resolved);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+        return new Response('forbidden', { status: 403 });
+      }
+      return net.fetch(pathToFileURL(resolved).toString());
+    });
+
     const configFile = userDataPath('config.json');
     const config = loadConfig(configFile);
     saveConfig(configFile, config);
@@ -155,17 +193,117 @@ if (!app.requestSingleInstanceLock()) {
     registerInputIpc(state);
     registerPanelIpc(state);
     ipcMain.handle('app:ping', () => 'pong');
-    ipcMain.handle('input:send', (_event, text: string) => {
-      const hasImage = Boolean(state.pendingImage);
+    ipcMain.handle('input:send', async (_event, text: string) => {
+      // Capture the image before hiding the input window: hideInputWindow clears it.
+      const image = state.pendingImage;
       hideInputWindow(state);
-      void showPanelWindow(state, {
-        messageId: 'preview',
-        answer: 'B',
-        analysis: `预览：已收到${hasImage ? '截图' : '文字'}${text ? `，补充要求「${text}」` : ''}。接入问答后这里显示真实答案。`,
+
+      if (!state.activeChatId) {
+        state.windows.main?.show();
+        await showPanelWindow(state, {
+          messageId: 'no-chat',
+          answer: '',
+          analysis: '',
+          citations: [],
+          phase: 'error',
+          copied: false,
+          error: '请先在主窗新建聊天并选择资料库'
+        });
+        return;
+      }
+
+      const activeChatId = state.activeChatId;
+      let imagePath: string | null = null;
+      if (image) {
+        const directory = join(app.getPath('userData'), 'images');
+        mkdirSync(directory, { recursive: true });
+        imagePath = join(directory, `${randomUUID()}.png`);
+        try {
+          writeFileSync(imagePath, image.png);
+        } catch {
+          imagePath = null;
+        }
+      }
+
+      const cleanupImage = (): void => {
+        if (!imagePath) return;
+        try {
+          // Keep the file if the orchestrator already stored a message referencing it.
+          const persisted = state.db
+            ? listMessages(state.db, activeChatId).some((message) => message.imagePath === imagePath)
+            : false;
+          if (!persisted) unlinkSync(imagePath);
+        } catch {
+          // Ignore cleanup failures; an orphaned image is harmless.
+        }
+      };
+
+      const messageId = randomUUID();
+      let panel: PanelState = {
+        messageId,
+        answer: '',
+        analysis: '',
         citations: [],
-        phase: 'ok',
+        phase: 'streaming',
         copied: false
-      });
+      };
+      const patch = (next: Partial<PanelState>): void => {
+        panel = { ...panel, ...next };
+        updatePanelState(state, panel);
+      };
+
+      await showPanelWindow(state, panel);
+
+      const buildDeps = (): OrchestratorDeps => {
+        if (!state.db || !state.config || !secrets) throw new Error('应用尚未初始化完成');
+        return {
+          db: state.db,
+          getModels: () => state.config!.models,
+          getApiKey: () => secrets!.load() ?? '',
+          streamChat: (options) => streamChatWithRetry(options, 1),
+          embedTexts,
+          extractQuestion,
+          writeClipboard
+        };
+      };
+
+      try {
+        await askQuestion(
+          buildDeps(),
+          {
+            chatId: activeChatId,
+            messageId,
+            note: text,
+            imageDataUrl: image?.dataUrl,
+            imagePath
+          },
+          (event) => {
+            if (event.type === 'answer') {
+              patch({ answer: event.answer, copied: true });
+            } else if (event.type === 'analysis') {
+              patch({ analysis: event.analysis });
+            } else if (event.type === 'citations') {
+              patch({ citations: event.citations });
+            } else if (event.type === 'error') {
+              patch({ phase: 'error', error: event.message });
+            } else if (event.type === 'done') {
+              patch({
+                answer: event.result.answer ?? panel.answer,
+                analysis: event.result.analysis,
+                citations: event.result.citations,
+                phase: event.result.status === 'ok' ? 'ok' : event.result.status,
+                retrievalFailed: event.result.retrievalFailed
+              });
+            }
+          }
+        );
+      } catch (error) {
+        patch({ phase: 'error', error: error instanceof Error ? error.message : String(error) });
+        cleanupImage();
+      } finally {
+        sendToMain(CH.mainMessageUpdated, { chatId: activeChatId });
+        sendToMain(CH.mainStateChanged);
+      }
     });
 
     mainWindow = createMainWindow();

@@ -8,7 +8,6 @@ import {
   createLibrary,
   deleteLibrary,
   getChunksWithSource,
-  insertChunks,
   insertVectors,
   listDocuments,
   searchVectors
@@ -64,13 +63,18 @@ describe('database', () => {
   });
 
   it('cascades library delete and clears vectors', () => {
-    createSourceFixture(db);
-    const libs = db.raw.prepare('SELECT id FROM libraries').all() as Array<{ id: string }>;
-    deleteLibrary(db, libs[0].id);
-    const chunks = db.raw.prepare('SELECT COUNT(*) AS c FROM chunks').get() as { c: number };
-    const vectors = db.raw.prepare('SELECT COUNT(*) AS c FROM vec_chunks').get() as { c: number };
-    expect(chunks.c).toBe(0);
-    expect(vectors.c).toBe(0);
+    const { libraryId, chunkIds } = createSourceFixture(db);
+    insertVectors(db, chunkIds, [
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0]
+    ]);
+    const count = (table: 'chunks' | 'vec_chunks'): number =>
+      (db.raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c;
+    expect(count('vec_chunks')).toBe(3);
+    deleteLibrary(db, libraryId);
+    expect(count('chunks')).toBe(0);
+    expect(count('vec_chunks')).toBe(0);
   });
 
   it('searches chinese message text with fts5 trigram', () => {

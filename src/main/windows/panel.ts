@@ -15,6 +15,7 @@ let samplingInFlight = false;
 let autoHideTimer: NodeJS.Timeout | null = null;
 let lastDecision: ColorDecision | null = null;
 let lastColor: PanelColor | null = null;
+let pinnedPosition: { x: number; y: number } | null = null;
 
 function panelWidth(state: AppState): number {
   return state.config?.appearance.panelMaxWidth ?? 420;
@@ -71,6 +72,11 @@ function ensurePanelWindow(state: AppState): BrowserWindow {
   });
   panelWindow.setAlwaysOnTop(true, 'screen-saver');
   panelWindow.setIgnoreMouseEvents(true, { forward: true });
+  // Remember where the user dragged the panel for the rest of the session.
+  panelWindow.on('moved', () => {
+    const bounds = panelWindow?.getBounds();
+    if (bounds) pinnedPosition = { x: bounds.x, y: bounds.y };
+  });
   state.windows.panel = panelWindow;
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -185,7 +191,20 @@ export async function showPanelWindow(state: AppState, initial: PanelState): Pro
   // A reused panel must be hidden before sampling, otherwise the "background"
   // sample includes the old panel sitting in the same corner.
   if (win.isVisible()) win.hide();
-  win.setBounds(positionForHeight(state, displayForCursor(), win.getBounds().height));
+  const display = displayForCursor();
+  const auto = positionForHeight(state, display, win.getBounds().height);
+  const onScreen =
+    pinnedPosition &&
+    pinnedPosition.x >= display.workArea.x &&
+    pinnedPosition.x + auto.width <= display.workArea.x + display.workArea.width &&
+    pinnedPosition.y >= display.workArea.y &&
+    pinnedPosition.y <= display.workArea.y + display.workArea.height - 40;
+  win.setBounds({
+    x: onScreen && pinnedPosition ? pinnedPosition.x : auto.x,
+    y: onScreen && pinnedPosition ? pinnedPosition.y : auto.y,
+    width: auto.width,
+    height: win.getBounds().height
+  });
   const ready = !win.webContents.isLoadingMainFrame();
   const present = async (): Promise<void> => {
     await sampleAndSend(state, win, true);

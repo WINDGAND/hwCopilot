@@ -14,6 +14,7 @@ export interface AppState {
     main: BrowserWindow | null;
     input: BrowserWindow | null;
     panel: BrowserWindow | null;
+    orb: BrowserWindow | null;
   };
 }
 
@@ -25,6 +26,6 @@ export function createAppState(): AppState {
     pendingImage: null,
     pendingNote: '',
     ingestManager: null,
-    windows: { main: null, input: null, panel: null }
+    windows: { main: null, input: null, panel: null, orb: null }
   };
 }

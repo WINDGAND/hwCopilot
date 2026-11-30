@@ -1,10 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { BootstrapState } from '../../../shared/ipc';
 import type { MessageRecord } from '../../../shared/types';
-
-function imageUrl(path: string): string {
-  return `app-image:///${encodeURI(path.replace(/\\/g, '/')).replace(/#/g, '%23')}`;
-}
+import { imageUrl } from '../imageUrl';
 
 export function Chat({
   boot,
@@ -19,6 +16,9 @@ export function Chat({
   const [selected, setSelected] = useState<string[]>(boot.libraries[0] ? [boot.libraries[0].id] : []);
   const [error, setError] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState('');
   const copyTimer = useRef<number | null>(null);
 
   const load = async (id: string): Promise<void> => {
@@ -58,6 +58,33 @@ export function Chat({
     }
   };
 
+  const rename = async (id: string): Promise<void> => {
+    const next = renameText.trim();
+    if (!next) return;
+    try {
+      await window.api.main.renameChat(id, next);
+      setRenamingId(null);
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
+    }
+  };
+
+  const remove = async (id: string): Promise<void> => {
+    if (!window.confirm('删除这段聊天及其全部消息？')) return;
+    try {
+      await window.api.main.deleteChat(id);
+      setMenuId(null);
+      if (chatId === id) {
+        setChatId(null);
+        setMessages([]);
+      }
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : String(problem));
+    }
+  };
+
   const copy = async (id: string, text: string): Promise<void> => {
     await window.api.main.copyText(text);
     setCopiedId(id);
@@ -78,16 +105,66 @@ export function Chat({
             新建
           </button>
         </div>
-        {boot.chats.map((chat) => (
-          <button
-            key={chat.id}
-            type="button"
-            className={`chat-item ${chatId === chat.id ? 'active' : ''}`}
-            onClick={() => setChatId(chat.id)}
-          >
-            {chat.title ?? new Date(chat.createdAt).toLocaleString()}
-          </button>
-        ))}
+        {boot.chats.map((chat) => {
+          const label = chat.title ?? new Date(chat.createdAt).toLocaleString();
+          return (
+            <div key={chat.id} className={`chat-row ${chatId === chat.id ? 'active' : ''}`}>
+              {renamingId === chat.id ? (
+                <form
+                  className="chat-rename"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void rename(chat.id);
+                  }}
+                >
+                  <input
+                    autoFocus
+                    value={renameText}
+                    onChange={(event) => setRenameText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setRenamingId(null);
+                    }}
+                  />
+                  <button type="submit">保存</button>
+                  <button type="button" className="link" onClick={() => setRenamingId(null)}>
+                    取消
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <button type="button" className="chat-item" onClick={() => setChatId(chat.id)} title={label}>
+                    {label}
+                  </button>
+                  <button
+                    type="button"
+                    className="chat-more"
+                    aria-label="聊天操作"
+                    onClick={() => setMenuId(menuId === chat.id ? null : chat.id)}
+                  >
+                    ⋯
+                  </button>
+                  {menuId === chat.id ? (
+                    <div className="chat-menu">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenameText(label);
+                          setRenamingId(chat.id);
+                          setMenuId(null);
+                        }}
+                      >
+                        重命名
+                      </button>
+                      <button type="button" className="danger" onClick={() => void remove(chat.id)}>
+                        删除
+                      </button>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+          );
+        })}
         {boot.chats.length === 0 ? (
           <p className="muted" style={{ padding: '4px 10px' }}>
             还没有聊天。

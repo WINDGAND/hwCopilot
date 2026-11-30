@@ -13,6 +13,9 @@ export interface PreloadApi {
     cancel(): Promise<void>;
     onShow(callback: (init: InputInit) => void): () => void;
   };
+  orb: {
+    activate(): void;
+  };
   panel: {
     getState(): Promise<{ state: unknown; color: unknown }>;
     onState(callback: (state: unknown) => void): () => void;
@@ -36,6 +39,8 @@ export interface PreloadApi {
     testConnection(input: import('./ipc').TestConnectionInput): Promise<import('./ipc').ConnectionResult>;
     probeEmbedding(input: import('./ipc').ProbeEmbeddingInput): Promise<import('./ipc').ProbeEmbeddingResult>;
     createChat(libraryIds: string[]): Promise<import('./types').ChatRecord>;
+    renameChat(chatId: string, title: string): Promise<void>;
+    deleteChat(chatId: string): Promise<void>;
     selectChat(chatId: string): Promise<void>;
     getMessages(chatId: string): Promise<import('./types').MessageRecord[]>;
     searchMessages(query: string): Promise<import('./types').MessageRecord[]>;

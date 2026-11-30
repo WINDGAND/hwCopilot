@@ -105,6 +105,12 @@ function PanelApp(): JSX.Element {
       className="panel"
       style={{ color: foreground, textShadow: outline, background: scrim }}
     >
+      <div className="drag-handle" data-interactive title="拖动">
+        <i />
+        <i />
+        <i />
+      </div>
+
       <div className="controls" data-interactive>
         <button data-interactive onClick={() => window.api.panel.copy()}>
           {state.copied ? '已复制' : '复制'}

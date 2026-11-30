@@ -21,7 +21,14 @@ import { createAppState } from './appState';
 import { createTray } from './tray';
 import { HotkeyManager } from './hotkeys';
 import { registerOverlayIpc, selectRegion } from './windows/overlay';
-import { hideInputWindow, registerInputIpc, showInputWindow } from './windows/input';
+import { collapseInputWindow, isInputVisible, registerInputIpc, showInputWindow } from './windows/input';
+import {
+  createOrbWindow,
+  getOrbBounds,
+  hideOrbWindow,
+  registerOrbIpc,
+  showOrbWindow
+} from './windows/orb';
 import { hidePanelWindow, registerPanelIpc, showPanelWindow, updatePanelState } from './windows/panel';
 import { IngestManager } from './rag/ingestManager';
 import { spawnIngestWorker } from './rag/utilitySpawn';
@@ -33,12 +40,23 @@ import {
   updateDocumentStatus
 } from './db/catalog';
 import { listMessages } from './db/messages';
+import { listChats } from './db/chats';
 import { registerMainIpc } from './ipc/mainHandlers';
 import { askQuestion, type OrchestratorDeps } from './answer/orchestrator';
 import { streamChatWithRetry, embedTexts, extractQuestion } from './api/openai';
 import { writeClipboard } from './answer/clipboard';
 import { CH } from '../shared/ipc';
 import type { AppConfig, PanelState } from '../shared/types';
+
+// Must run before app ready: without standard/secure privileges Chromium
+// lowercases the URL host and turns the `C:` drive into a hostname, which broke
+// every screenshot URL (`app-image://c/Users/...`).
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app-image',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+  }
+]);
 
 if (process.env.SE_USER_DATA_DIR) {
   // The directory may not exist yet; create it before Electron derives any
@@ -123,33 +141,55 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
 
+    hideOrbWindow();
     let result: { dataUrl: string; png: Buffer } | null;
     try {
       result = await selectRegion();
     } catch (error) {
       console.error('capture failed', error);
+      showOrbWindow(state);
       return;
     }
-    if (!result) return;
+    if (!result) {
+      showOrbWindow(state);
+      return;
+    }
     state.pendingImage = { dataUrl: result.dataUrl, png: result.png };
     showInputWindow(state);
+  }
+
+  function collapseToOrb(): void {
+    collapseInputWindow(state, getOrbBounds());
+    showOrbWindow(state);
+  }
+
+  function activateOrb(): void {
+    const from = getOrbBounds();
+    hideOrbWindow();
+    showInputWindow(state, from);
+  }
+
+  function toggleInput(): void {
+    if (isInputVisible()) collapseToOrb();
+    else activateOrb();
   }
 
   app.whenReady().then(() => {
     protocol.handle('app-image', async (request) => {
       const url = new URL(request.url);
-      let filePath: string;
+      if (url.hostname !== 'images') return new Response('forbidden', { status: 403 });
+      let name: string;
       try {
-        filePath = decodeURIComponent(url.pathname.slice(1));
+        name = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
       } catch {
         return new Response('bad request', { status: 400 });
       }
-      // Only PNG screenshots stored under <userData>/images may be served.
-      const imagesDir = resolve(app.getPath('userData'), 'images');
-      const resolved = resolve(filePath);
-      if (!resolved.toLowerCase().endsWith('.png')) {
+      // Only PNG screenshots stored directly under <userData>/images.
+      if (!name || name.includes('/') || name.includes('\\') || !name.toLowerCase().endsWith('.png')) {
         return new Response('forbidden', { status: 403 });
       }
+      const imagesDir = resolve(app.getPath('userData'), 'images');
+      const resolved = resolve(imagesDir, name);
       const rel = relative(imagesDir, resolved);
       if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
         return new Response('forbidden', { status: 403 });
@@ -182,6 +222,9 @@ if (!app.requestSingleInstanceLock()) {
 
     if (state.db) {
       resetProcessingToPending(state.db);
+      // The floating orb can open the input bar before the main window is
+      // touched; resume the most recent conversation in that case.
+      state.activeChatId = listChats(state.db)[0]?.id ?? null;
       const manager = new IngestManager({
         workerPath: join(__dirname, 'ingestWorker.js'),
         spawn: spawnIngestWorker,
@@ -242,13 +285,13 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     registerOverlayIpc();
-    registerInputIpc(state);
+    registerInputIpc(state, collapseToOrb);
     registerPanelIpc(state);
     ipcMain.handle('app:ping', () => 'pong');
     ipcMain.handle('input:send', async (_event, text: string) => {
-      // Capture the image before hiding the input window: hideInputWindow clears it.
+      // Capture the image before collapsing the input bar clears it.
       const image = state.pendingImage;
-      hideInputWindow(state);
+      collapseToOrb();
 
       if (!state.activeChatId) {
         state.windows.main?.show();
@@ -361,6 +404,17 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = createMainWindow();
     state.windows.main = mainWindow;
 
+    registerOrbIpc(activateOrb);
+    createOrbWindow(state, (position) => {
+      if (!state.config) return;
+      state.config.appearance.orbPosition = position;
+      try {
+        saveConfig(configFile, state.config);
+      } catch {
+        // Position persistence is best-effort.
+      }
+    });
+
     const hotkeys = new HotkeyManager({
       register: (accelerator, callback) => {
         try {
@@ -374,7 +428,7 @@ if (!app.requestSingleInstanceLock()) {
     const applyHotkeys = (next: AppConfig): { failed: string[] } =>
       hotkeys.apply(next.hotkeys, {
         capture: () => void startCapture(),
-        input: () => showInputWindow(state)
+        input: toggleInput
       });
 
     registerMainIpc({
@@ -388,7 +442,7 @@ if (!app.requestSingleInstanceLock()) {
 
     hotkeys.apply(config.hotkeys, {
       capture: () => void startCapture(),
-      input: () => showInputWindow(state)
+      input: toggleInput
     });
 
     try {

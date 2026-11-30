@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('api', {
       return () => ipcRenderer.off(CH.inputShow, listener);
     }
   },
+  orb: {
+    activate: () => ipcRenderer.send(CH.orbActivate)
+  },
   panel: {
     getState: () => ipcRenderer.invoke(CH.panelGetState),
     onState: (callback: (state: unknown) => void) => {
@@ -50,6 +53,8 @@ contextBridge.exposeInMainWorld('api', {
     testConnection: (input: TestConnectionInput) => ipcRenderer.invoke(CH.mainTestConnection, input),
     probeEmbedding: (input: ProbeEmbeddingInput) => ipcRenderer.invoke(CH.mainProbeEmbedding, input),
     createChat: (libraryIds: string[]) => ipcRenderer.invoke(CH.mainCreateChat, libraryIds),
+    renameChat: (chatId: string, title: string) => ipcRenderer.invoke(CH.mainRenameChat, { chatId, title }),
+    deleteChat: (chatId: string) => ipcRenderer.invoke(CH.mainDeleteChat, chatId),
     selectChat: (chatId: string) => ipcRenderer.invoke(CH.mainSelectChat, chatId),
     getMessages: (chatId: string) => ipcRenderer.invoke(CH.mainGetMessages, chatId),
     searchMessages: (query: string) => ipcRenderer.invoke(CH.mainSearchMessages, query),

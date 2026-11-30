@@ -56,6 +56,10 @@ export function setChatLibraries(db: Db, chatId: string, libraryIds: string[]): 
   tx();
 }
 
+export function renameChat(db: Db, id: string, title: string): void {
+  db.raw.prepare('UPDATE chats SET title = ?, updated_at = ? WHERE id = ?').run(title, Date.now(), id);
+}
+
 export function touchChat(db: Db, id: string): void {
   db.raw.prepare('UPDATE chats SET updated_at = ? WHERE id = ?').run(Date.now(), id);
 }

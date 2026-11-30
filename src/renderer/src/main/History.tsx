@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { MessageRecord } from '../../../shared/types';
+import { imageUrl } from '../imageUrl';
 
 export function History(): JSX.Element {
   const [query, setQuery] = useState('');
@@ -57,6 +58,9 @@ export function History(): JSX.Element {
                   复制答案
                 </button>
               </div>
+              {item.imagePath ? (
+                <img className="message-image" src={imageUrl(item.imagePath)} alt="截图" />
+              ) : null}
               <pre className="answer">{item.answer ?? item.text ?? ''}</pre>
               {item.analysis ? <p className="analysis">{item.analysis}</p> : null}
             </article>

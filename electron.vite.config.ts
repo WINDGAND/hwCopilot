@@ -30,7 +30,8 @@ export default defineConfig({
           main: r('src/renderer/index.html'),
           overlay: r('src/renderer/overlay.html'),
           input: r('src/renderer/input.html'),
-          panel: r('src/renderer/panel.html')
+          panel: r('src/renderer/panel.html'),
+          orb: r('src/renderer/orb.html')
         }
       }
     }

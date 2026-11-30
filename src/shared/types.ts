@@ -20,6 +20,7 @@ export interface AppearanceConfig {
   panelAutoHideMs: number | null;
   panelMargin: number;
   panelMaxWidth: number;
+  orbPosition?: { x: number; y: number };
 }
 
 export interface HotkeyConfig { capture: string; input: string }

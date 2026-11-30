@@ -21,6 +21,31 @@ body,
   animation: panel-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1) both;
 }
 
+.drag-handle {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  display: flex;
+  gap: 2px;
+  padding: 4px 3px;
+  border-radius: 999px;
+  opacity: 0;
+  cursor: grab;
+  -webkit-app-region: drag;
+  transition: opacity 0.15s ease;
+}
+
+.panel:hover .drag-handle {
+  opacity: 0.5;
+}
+
+.drag-handle i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .controls {
   position: absolute;
   top: 4px;

@@ -30,7 +30,7 @@ import {
   resetLibraryIndex,
   updateDocumentStatus
 } from '../db/catalog';
-import { createChat, listChats } from '../db/chats';
+import { createChat, deleteChat, listChats, renameChat } from '../db/chats';
 import { listMessages, searchMessages } from '../db/messages';
 import { recreateVectorTable } from '../db/database';
 import { LIMITS } from '../../shared/constants';
@@ -338,6 +338,27 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     deps.state.activeChatId = chat.id;
     deps.notify();
     return chat;
+  });
+
+  ipcMain.handle(CH.mainRenameChat, (_event, input: { chatId: string; title: string }) => {
+    const db = requireDb(deps);
+    const chatId = String(input?.chatId ?? '');
+    const title = String(input?.title ?? '').trim().slice(0, 80);
+    if (!chatId) throw new Error('聊天不存在');
+    if (!title) throw new Error('标题不能为空');
+    renameChat(db, chatId, title);
+    deps.notify();
+  });
+
+  ipcMain.handle(CH.mainDeleteChat, (_event, chatId: string) => {
+    const db = requireDb(deps);
+    const id = String(chatId ?? '');
+    if (!id) throw new Error('聊天不存在');
+    deleteChat(db, id);
+    if (deps.state.activeChatId === id) {
+      deps.state.activeChatId = listChats(db)[0]?.id ?? null;
+    }
+    deps.notify();
   });
 
   ipcMain.handle(CH.mainSelectChat, (_event, chatId: string) => {

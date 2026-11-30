@@ -1,0 +1,91 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+
+.orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid rgba(250, 249, 245, 0.18);
+  border-radius: 50%;
+  background: #141413;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 8px 26px rgba(0, 0, 0, 0.28);
+  -webkit-app-region: drag;
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0.7, 0.3, 1),
+    box-shadow 0.16s ease,
+    background 0.16s ease;
+}
+
+.orb:hover {
+  background: #1f1e1c;
+  transform: scale(1.06);
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.2),
+    0 10px 32px rgba(0, 0, 0, 0.32);
+}
+
+.orb-core {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #faf9f5;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.orb-core:active {
+  transform: scale(0.94);
+}
+
+.orb-core svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.orb::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 1px solid rgba(201, 100, 66, 0.35);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.orb:hover::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb {
+    transition: none;
+  }
+}

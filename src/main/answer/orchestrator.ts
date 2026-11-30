@@ -38,7 +38,7 @@ export interface AskQuestionInput {
 }
 
 export type OrchestratorEvent =
-  | { type: 'answer'; answer: string }
+  | { type: 'answer'; answer: string; copied: boolean }
   | { type: 'analysis'; analysis: string }
   | { type: 'citations'; citations: Citation[] }
   | { type: 'error'; message: string; partialAnswer: string | null }
@@ -123,12 +123,14 @@ export async function askQuestion(
     for (const event of events) {
       if (event.type === 'answerReady') {
         state.answer = event.answer;
+        let copied = false;
         try {
           deps.writeClipboard(event.answer);
+          copied = true;
         } catch {
           // Clipboard failures are non-fatal; the panel keeps a copy button.
         }
-        onEvent({ type: 'answer', answer: event.answer });
+        onEvent({ type: 'answer', answer: event.answer, copied });
       } else if (event.type === 'analysisReady') {
         state.analysis = event.analysis;
         onEvent({ type: 'analysis', analysis: event.analysis });

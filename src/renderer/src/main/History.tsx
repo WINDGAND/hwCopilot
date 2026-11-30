@@ -14,7 +14,9 @@ export function History(): JSX.Element {
       return;
     }
     setMessage('');
-    setResults(await window.api.main.searchMessages(trimmed));
+    const found = await window.api.main.searchMessages(trimmed);
+    setResults(found);
+    if (found.length === 0) setMessage('没有找到结果');
   };
 
   return (

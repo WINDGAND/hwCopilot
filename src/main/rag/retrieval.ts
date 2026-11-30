@@ -1,5 +1,5 @@
 import type { Db } from '../db/database';
-import { getChunksWithSource, searchVectors } from '../db/catalog';
+import { countChunks, getChunksWithSource, searchVectors } from '../db/catalog';
 import type { RetrievedChunk } from '../../shared/types';
 import { LIMITS } from '../../shared/constants';
 import { cosineFromL2 } from './vector';
@@ -21,7 +21,9 @@ export async function retrieveChunks(input: {
   const math = LIMITS;
   const topK = input.topK ?? math.TOP_K;
   const threshold = input.threshold ?? math.MIN_SIMILARITY;
-  const candidateK = input.candidateK ?? math.CANDIDATE_K;
+  // Pull at least every chunk before library filtering; otherwise chunks from
+  // unmounted libraries can crowd mounted ones out of a fixed global pool.
+  const candidateK = input.candidateK ?? Math.max(math.CANDIDATE_K, countChunks(input.db));
 
   const candidates = searchVectors(input.db, vector, candidateK);
   if (candidates.length === 0) return [];

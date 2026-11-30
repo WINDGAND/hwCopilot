@@ -130,6 +130,65 @@ describe('IngestManager', () => {
     expect(errors[0]).toContain('exited');
   });
 
+  it('cancelAll kills the active worker, clears the queue and suppresses its error', () => {
+    const children: Array<ReturnType<typeof fakeChild>> = [];
+    const results: string[] = [];
+    const errors: string[] = [];
+    const manager = new IngestManager({
+      workerPath: 'worker.js',
+      spawn: () => {
+        const fake = fakeChild();
+        children.push(fake);
+        return fake.child;
+      },
+      getDocument: (id) => document(id),
+      getModels: () => models,
+      getApiKey: () => 'key',
+      onProgress: () => undefined,
+      onResult: (id) => results.push(id),
+      onError: (id, message) => errors.push(`${id}:${message}`)
+    });
+
+    manager.enqueue('a');
+    manager.enqueue('b');
+    expect(children).toHaveLength(1);
+
+    manager.cancelAll();
+
+    expect(children[0].child.kill).toHaveBeenCalledTimes(1);
+    expect(manager.size).toBe(0);
+
+    // The cancelled worker's exit/message must not report an error or restart.
+    children[0].exit(1);
+    children[0].emit({ type: 'result', documentId: 'a', pageCount: 1, chunks: [], vectors: [] });
+    expect(errors).toEqual([]);
+    expect(results).toEqual([]);
+    expect(children).toHaveLength(1);
+  });
+
+  it('reports an error and frees the queue when postMessage throws', () => {
+    const fake = fakeChild();
+    fake.child.postMessage = vi.fn(() => {
+      throw new Error('worker channel closed');
+    });
+    const errors: string[] = [];
+    const manager = new IngestManager({
+      workerPath: 'worker.js',
+      spawn: () => fake.child,
+      getDocument: (id) => document(id),
+      getModels: () => models,
+      getApiKey: () => 'key',
+      onProgress: () => undefined,
+      onResult: () => undefined,
+      onError: (id, message) => errors.push(`${id}:${message}`)
+    });
+
+    manager.enqueue('a');
+    expect(errors).toEqual(['a:worker channel closed']);
+    expect(manager.size).toBe(0);
+    expect(fake.child.kill).toHaveBeenCalledTimes(1);
+  });
+
   it('fails fast when embedding model is missing', () => {
     let spawned = 0;
     const errors: string[] = [];

@@ -1,4 +1,5 @@
 import { createCanvas } from '@napi-rs/canvas';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,8 +15,50 @@ type PdfjsModule = {
     data: Uint8Array;
     useSystemFonts?: boolean;
     isEvalSupported?: boolean;
+    cMapUrl?: string;
+    cMapPacked?: boolean;
+    standardFontDataUrl?: string;
   }) => { promise: Promise<any> };
 };
+
+interface PdfResources {
+  cMapUrl?: string;
+  standardFontDataUrl?: string;
+}
+
+function toDirUrl(directory: string): string {
+  return `${pathToFileURL(directory).href.replace(/\/+$/, '')}/`;
+}
+
+/**
+ * Locate pdfjs-dist's CMap and standard-font assets. CJK PDFs need the CMaps;
+ * without them glyphs that rely on a predefined CMap are dropped. Paths differ
+ * between dev (node_modules) and the packaged app (asar.unpacked).
+ */
+function pdfResources(): PdfResources {
+  const packaged =
+    typeof __dirname === 'string' && __dirname.includes('app.asar')
+      ? join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'pdfjs-dist')
+      : null;
+  const candidates = packaged
+    ? [packaged]
+    : [
+        join(__dirname, '../../node_modules/pdfjs-dist'),
+        join(__dirname, '../../../node_modules/pdfjs-dist'),
+        join(process.cwd(), 'node_modules/pdfjs-dist')
+      ];
+
+  for (const base of candidates) {
+    const cMaps = join(base, 'cmaps');
+    const fonts = join(base, 'standard_fonts');
+    if (!existsSync(cMaps) && !existsSync(fonts)) continue;
+    return {
+      cMapUrl: existsSync(cMaps) ? toDirUrl(cMaps) : undefined,
+      standardFontDataUrl: existsSync(fonts) ? toDirUrl(fonts) : undefined
+    };
+  }
+  return {};
+}
 
 let pdfjsPromise: Promise<PdfjsModule> | null = null;
 
@@ -55,46 +98,63 @@ function loadPdfjs(): Promise<PdfjsModule> {
 async function openDocument(filePath: string) {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await readFile(filePath));
-  return pdfjs.getDocument({ data, useSystemFonts: true, isEvalSupported: false }).promise;
+  return pdfjs.getDocument({
+    data,
+    useSystemFonts: true,
+    isEvalSupported: false,
+    cMapPacked: true,
+    ...pdfResources()
+  }).promise;
 }
 
 export async function extractPdf(filePath: string): Promise<{ pageCount: number; pages: ExtractedPage[] }> {
   const doc = await openDocument(filePath);
-  const pageCount = doc.numPages;
-  const pages: ExtractedPage[] = [];
+  try {
+    const pageCount = doc.numPages;
+    const pages: ExtractedPage[] = [];
 
-  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-    const page = await doc.getPage(pageNumber);
-    const content = await page.getTextContent();
-    const text = content.items
-      .map((item: { str?: string; hasEOL?: boolean }) => {
-        if (!('str' in item)) return '';
-        return item.str + (item.hasEOL ? '\n' : '');
-      })
-      .join('')
-      .trim();
-    pages.push({ pageNumber, text, needsOcr: text.length < 20 });
-    page.cleanup();
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      try {
+        const content = await page.getTextContent();
+        const text = content.items
+          .map((item: { str?: string; hasEOL?: boolean }) => {
+            if (!('str' in item)) return '';
+            return item.str + (item.hasEOL ? '\n' : '');
+          })
+          .join('')
+          .trim();
+        pages.push({ pageNumber, text, needsOcr: text.length < 20 });
+      } finally {
+        page.cleanup();
+      }
+    }
+
+    return { pageCount, pages };
+  } finally {
+    await doc.destroy();
   }
-
-  await doc.destroy();
-  return { pageCount, pages };
 }
 
 export async function renderPageToPng(filePath: string, pageNumber: number, dpi = 144): Promise<Buffer> {
   const doc = await openDocument(filePath);
-  const page = await doc.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: dpi / 72 });
-  const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-  const context = canvas.getContext('2d');
+  try {
+    const page = await doc.getPage(pageNumber);
+    try {
+      const viewport = page.getViewport({ scale: dpi / 72 });
+      const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      const context = canvas.getContext('2d');
 
-  await page.render({
-    canvasContext: context as unknown as CanvasRenderingContext2D,
-    viewport
-  } as never).promise;
+      await page.render({
+        canvasContext: context as unknown as CanvasRenderingContext2D,
+        viewport
+      } as never).promise;
 
-  const png = canvas.toBuffer('image/png');
-  page.cleanup();
-  await doc.destroy();
-  return png;
+      return canvas.toBuffer('image/png');
+    } finally {
+      page.cleanup();
+    }
+  } finally {
+    await doc.destroy();
+  }
 }

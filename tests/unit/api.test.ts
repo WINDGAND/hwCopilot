@@ -78,6 +78,30 @@ beforeAll(async () => {
           sendJson(res, 500, { error: 'temporary' });
           return;
         }
+        if (body.model === 'always-500') {
+          sendJson(res, 500, { error: 'temporary' });
+          return;
+        }
+        if (body.model === 'always-400') {
+          sendJson(res, 400, { error: 'bad request' });
+          return;
+        }
+        if (body.model === 'sse-error') {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          res.end(`data: ${JSON.stringify({ error: { message: 'rate limited' } })}\n\n`);
+          return;
+        }
+        if (body.model === 'cjk-flush') {
+          // Split a multibyte character across TCP chunks and omit the trailing
+          // newline so the client must flush its decoder at EOF.
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          const frame = `data: ${JSON.stringify({ choices: [{ delta: { content: '答案' } }] })}`;
+          const bytes = Buffer.from(frame, 'utf8');
+          const splitAt = bytes.indexOf(Buffer.from('答')) + 1;
+          res.write(bytes.subarray(0, splitAt));
+          setTimeout(() => res.end(bytes.subarray(splitAt)), 5);
+          return;
+        }
         sendSse(res, ['【答案】', '\nB\n', '【解析】', '\n因为…', '【引用】', '\n无']);
         return;
       }
@@ -146,6 +170,47 @@ describe('streamChat', () => {
       deltas.push(delta);
     }
     expect(deltas.join('')).toContain('【答案】');
+    expect(chatRequests).toBe(2);
+  });
+
+  it('throws ApiError on an SSE error frame', async () => {
+    const iterator = streamChat({
+      ...auth,
+      model: 'sse-error',
+      messages: [{ role: 'user', content: 'hi' }]
+    });
+    await expect(iterator.next()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('flushes a split CJK tail without a trailing newline', async () => {
+    const deltas: string[] = [];
+    for await (const delta of streamChat({
+      ...auth,
+      model: 'cjk-flush',
+      messages: [{ role: 'user', content: 'hi' }]
+    })) {
+      deltas.push(delta);
+    }
+    expect(deltas.join('')).toBe('答案');
+  });
+
+  it('does not retry 4xx responses', async () => {
+    chatRequests = 0;
+    const iterator = streamChatWithRetry(
+      { ...auth, model: 'always-400', messages: [{ role: 'user', content: 'hi' }] },
+      1
+    );
+    await expect(iterator.next()).rejects.toBeInstanceOf(ApiError);
+    expect(chatRequests).toBe(1);
+  });
+
+  it('retries 5xx up to the configured limit', async () => {
+    chatRequests = 0;
+    const iterator = streamChatWithRetry(
+      { ...auth, model: 'always-500', messages: [{ role: 'user', content: 'hi' }] },
+      1
+    );
+    await expect(iterator.next()).rejects.toBeInstanceOf(ApiError);
     expect(chatRequests).toBe(2);
   });
 

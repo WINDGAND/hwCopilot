@@ -21,9 +21,11 @@ export interface IngestManagerDeps {
   onError: (documentId: string, message: string) => void;
 }
 
+const INGEST_TIMEOUT_MS = 10 * 60 * 1000;
+
 export class IngestManager {
   private queue: string[] = [];
-  private active: { documentId: string; child: IngestChild } | null = null;
+  private active: { documentId: string; child: IngestChild; cancel: () => void } | null = null;
 
   constructor(private readonly deps: IngestManagerDeps) {}
 
@@ -41,12 +43,33 @@ export class IngestManager {
     for (const id of documentIds) this.enqueue(id);
   }
 
+  /**
+   * Abort the running job and drop everything queued, without reporting the
+   * cancelled document as failed. Used before a vector-table rebuild so an
+   * in-flight worker cannot persist chunks into the dropped table.
+   */
+  cancelAll(): void {
+    const active = this.active;
+    this.queue = [];
+    this.active = null;
+    if (!active) return;
+    active.cancel();
+    active.child.kill();
+  }
+
   private startNext(): void {
     if (this.active) return;
     const documentId = this.queue.shift();
     if (!documentId) return;
 
-    const document = this.deps.getDocument(documentId);
+    let document: DocumentRecord | null;
+    try {
+      document = this.deps.getDocument(documentId);
+    } catch (error) {
+      this.safeError(documentId, error);
+      this.startNext();
+      return;
+    }
     if (!document) {
       this.startNext();
       return;
@@ -60,17 +83,33 @@ export class IngestManager {
     }
 
     const child = this.deps.spawn(this.deps.workerPath);
-    this.active = { documentId, child };
     let settled = false;
+    let timer: NodeJS.Timeout | null = null;
+
+    const clearTimer = (): void => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
 
     const finish = (action: () => void): void => {
       if (settled) return;
       settled = true;
+      clearTimer();
       this.active = null;
       child.kill();
       action();
       this.startNext();
     };
+
+    const cancel = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
+    };
+
+    this.active = { documentId, child, cancel };
 
     child.onMessage((message) => {
       if (message.type === 'progress') {
@@ -94,17 +133,35 @@ export class IngestManager {
       finish(() => this.deps.onError(documentId, 'ingest worker exited unexpectedly'));
     });
 
-    child.postMessage({
-      type: 'ingest',
-      documentId,
-      filePath: document.filePath,
-      chunkChars: LIMITS.CHUNK_CHARS,
-      overlapRatio: LIMITS.CHUNK_OVERLAP,
-      ocrDpi: LIMITS.OCR_DPI,
-      ocr: models.visionModel
-        ? { baseUrl: models.baseUrl, apiKey: this.deps.getApiKey(), model: models.visionModel }
-        : null,
-      embedding: { baseUrl: models.baseUrl, apiKey: this.deps.getApiKey(), model: models.embeddingModel }
-    });
+    // A wedged worker must never keep the single-slot queue blocked forever.
+    timer = setTimeout(() => {
+      finish(() => this.deps.onError(documentId, 'ingest timeout'));
+    }, INGEST_TIMEOUT_MS);
+    timer.unref?.();
+
+    try {
+      child.postMessage({
+        type: 'ingest',
+        documentId,
+        filePath: document.filePath,
+        chunkChars: LIMITS.CHUNK_CHARS,
+        overlapRatio: LIMITS.CHUNK_OVERLAP,
+        ocrDpi: LIMITS.OCR_DPI,
+        ocr: models.visionModel
+          ? { baseUrl: models.baseUrl, apiKey: this.deps.getApiKey(), model: models.visionModel }
+          : null,
+        embedding: { baseUrl: models.baseUrl, apiKey: this.deps.getApiKey(), model: models.embeddingModel }
+      });
+    } catch (error) {
+      finish(() => this.safeError(documentId, error));
+    }
+  }
+
+  private safeError(documentId: string, error: unknown): void {
+    try {
+      this.deps.onError(documentId, error instanceof Error ? error.message : String(error));
+    } catch {
+      // Never let a reporting failure wedge the queue.
+    }
   }
 }

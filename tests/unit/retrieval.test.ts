@@ -75,6 +75,24 @@ describe('retrieveChunks', () => {
     expect(called).toBe(0);
   });
 
+  it('considers all chunks so unmounted libraries cannot starve mounted ones', async () => {
+    // More unmounted chunks than the legacy fixed pool (500), all perfectly
+    // matching, inserted before the mounted chunk.
+    const noise = Array.from({ length: 550 }, () => [1, 0, 0, 0]);
+    addBook('B', 'noise.pdf', noise, noise.map((_v, index) => index + 1));
+    const libA = addBook('A', 'mounted.pdf', [[1, 0, 0, 0]], [1]);
+
+    const results = await retrieveChunks({
+      db,
+      libraryIds: [libA],
+      query: 'q',
+      embed: async () => [1, 0, 0, 0]
+    });
+
+    expect(results).toHaveLength(1);
+    expect(results[0].libraryName).toBe('A');
+  });
+
   it('honors topK after sorting by similarity', async () => {
     const lib = addBook(
       'A',

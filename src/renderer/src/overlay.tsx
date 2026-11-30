@@ -16,6 +16,7 @@ function OverlayApp(): JSX.Element | null {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
         void window.api.overlay.cancel();
       } else if (event.key === 'Enter' && rect && rect.width >= 5 && rect.height >= 5) {
@@ -32,6 +33,11 @@ function OverlayApp(): JSX.Element | null {
     <div
       className="overlay"
       onMouseDown={(event) => {
+        if (event.button === 2) {
+          void window.api.overlay.cancel();
+          return;
+        }
+        if (event.button !== 0) return;
         const point = { x: event.clientX, y: event.clientY };
         setStart(point);
         setRect({ ...point, width: 0, height: 0 });
@@ -39,7 +45,10 @@ function OverlayApp(): JSX.Element | null {
       onMouseMove={(event) => {
         if (start) setRect(rectFromPoints(start, { x: event.clientX, y: event.clientY }));
       }}
-      onMouseUp={() => setStart(null)}
+      onMouseUp={(event) => {
+        if (event.button === 0) setStart(null);
+      }}
+      onContextMenu={(event) => event.preventDefault()}
     >
       <img className="shot" src={init.dataUrl} alt="" draggable={false} />
       {rect && rect.width > 0 && rect.height > 0 && (

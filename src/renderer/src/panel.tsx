@@ -13,18 +13,44 @@ function PanelApp(): JSX.Element {
   });
   const root = useRef<HTMLDivElement>(null);
   const interactive = useRef(false);
+  const stateMessageId = useRef<string | null>(null);
+
+  const resetInteractive = (): void => {
+    if (interactive.current) {
+      interactive.current = false;
+      window.api.panel.setInteractive(false);
+    }
+  };
 
   useEffect(() => {
-    const offState = window.api.panel.onState((value) => setState(value as PanelState));
+    const applyState = (value: PanelState): void => {
+      // A new panel message starts a fresh interaction session; never inherit
+      // the previous panel's click-through state.
+      if (stateMessageId.current !== value.messageId) {
+        stateMessageId.current = value.messageId;
+        resetInteractive();
+      }
+      setState(value);
+    };
+    const offState = window.api.panel.onState((value) => applyState(value as PanelState));
     const offColor = window.api.panel.onColor((value) => setColor(value as PanelColor));
     void window.api.panel.getState().then((snapshot) => {
-      if (snapshot.state) setState(snapshot.state as PanelState);
+      if (snapshot.state) applyState(snapshot.state as PanelState);
       if (snapshot.color) setColor(snapshot.color as PanelColor);
     });
     return () => {
       offState();
       offColor();
     };
+  }, []);
+
+  useEffect(() => {
+    const onVisibility = (): void => {
+      // The main process hides the window with hide(); restore click-through.
+      if (document.hidden) resetInteractive();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
   useEffect(() => {

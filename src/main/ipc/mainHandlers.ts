@@ -1,6 +1,6 @@
 import { clipboard, dialog, ipcMain } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type { AppConfig, ModelConfig } from '../../shared/types';
 import type { BootstrapState, ConnectionResult, ImportResult, SaveConfigResult } from '../../shared/ipc';
@@ -12,6 +12,7 @@ import {
   countDocuments,
   createDocument,
   createLibrary,
+  deleteDocument,
   deleteLibrary,
   findDocumentByHash,
   listAllDocuments,
@@ -85,7 +86,19 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   });
 
   ipcMain.handle(CH.mainDeleteLibrary, (_event, id: string) => {
-    deleteLibrary(requireDb(deps), id);
+    const db = requireDb(deps);
+    deleteLibrary(db, id);
+    // The DB commit is the source of truth; the copied PDFs are best-effort.
+    const root = resolve(deps.dataRoot, 'libraries');
+    const directory = resolve(root, String(id ?? ''));
+    const rel = relative(root, directory);
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) {
+      try {
+        rmSync(directory, { recursive: true, force: true });
+      } catch {
+        // An orphaned directory is harmless; do not fail the deletion.
+      }
+    }
     deps.notify();
   });
 
@@ -127,8 +140,19 @@ export function registerMainIpc(deps: MainIpcDeps): void {
         }
         mkdirSync(directory, { recursive: true });
         const filePath = join(directory, `${randomUUID()}.pdf`);
-        writeFileSync(filePath, buffer);
+        try {
+          writeFileSync(filePath, buffer);
+        } catch (error) {
+          // Do not leave a partial copy behind if the write failed midway.
+          try {
+            if (existsSync(filePath)) unlinkSync(filePath);
+          } catch {
+            // Ignore cleanup failures.
+          }
+          throw error;
+        }
 
+        let documentId: string | null = null;
         try {
           const document = createDocument(db, {
             libraryId,
@@ -137,10 +161,19 @@ export function registerMainIpc(deps: MainIpcDeps): void {
             sha256,
             pageCount: null
           });
+          documentId = document.id;
           updateDocumentStatus(db, document.id, 'processing');
           deps.state.ingestManager?.enqueue(document.id);
           imported += 1;
         } catch (error) {
+          // Roll back both the row and the copied file so the import can be retried.
+          if (documentId) {
+            try {
+              deleteDocument(db, documentId);
+            } catch {
+              // Ignore rollback failures.
+            }
+          }
           try {
             if (existsSync(filePath)) unlinkSync(filePath);
           } catch {
@@ -180,8 +213,10 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     const dimChanged = Boolean(deps.state.db && previousDim && previousDim !== config.models.embeddingDim);
 
     // Migrate the vector table before persisting the new config: if the
-    // migration throws, the old config must stay in effect.
+    // migration throws, the old config must stay in effect. Cancel any active
+    // ingest first so an in-flight worker cannot write into the dropped table.
     if (dimChanged && deps.state.db) {
+      deps.state.ingestManager?.cancelAll();
       recreateVectorTable(deps.state.db, config.models.embeddingDim);
     }
 
@@ -192,6 +227,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
     let reindexed = false;
     if (dimChanged && deps.state.db) {
       for (const document of listAllDocuments(deps.state.db)) {
+        updateDocumentStatus(deps.state.db, document.id, 'processing');
         deps.state.ingestManager?.enqueue(document.id);
       }
       reindexed = true;

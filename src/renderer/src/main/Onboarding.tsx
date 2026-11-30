@@ -46,9 +46,13 @@ export function Onboarding({
 
   const createLibrary = async (): Promise<void> => {
     if (!libraryName.trim()) return;
-    await window.api.main.createLibrary(libraryName.trim());
-    setLibraryName('');
-    setMessage('资料库已创建');
+    try {
+      await window.api.main.createLibrary(libraryName.trim());
+      setLibraryName('');
+      setMessage('资料库已创建');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const finish = async (): Promise<void> => {

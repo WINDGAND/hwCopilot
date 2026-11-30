@@ -63,6 +63,11 @@ export function deleteLibrary(db: Db, id: string): void {
   tx();
 }
 
+export function countChunks(db: Db): number {
+  const row = db.raw.prepare('SELECT COUNT(*) AS c FROM chunks').get() as { c: number };
+  return row.c;
+}
+
 export function countDocuments(db: Db, libraryId: string): number {
   const row = db.raw
     .prepare('SELECT COUNT(*) AS c FROM documents WHERE library_id = ?')

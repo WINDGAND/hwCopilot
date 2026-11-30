@@ -12,6 +12,7 @@ let panelWindow: BrowserWindow | null = null;
 let currentState: PanelState | null = null;
 let samplingTimer: NodeJS.Timeout | null = null;
 let samplingInFlight = false;
+let autoHideTimer: NodeJS.Timeout | null = null;
 let lastDecision: ColorDecision | null = null;
 let lastColor: PanelColor | null = null;
 
@@ -65,7 +66,7 @@ function ensurePanelWindow(state: AppState): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
   panelWindow.setAlwaysOnTop(true, 'screen-saver');
@@ -144,6 +145,22 @@ async function sampleAndSend(state: AppState, win: BrowserWindow, initial: boole
   win.webContents.send(CH.panelColor, payload);
 }
 
+function clearAutoHide(): void {
+  if (autoHideTimer) {
+    clearTimeout(autoHideTimer);
+    autoHideTimer = null;
+  }
+}
+
+function scheduleAutoHide(state: AppState): void {
+  clearAutoHide();
+  const ms = state.config?.appearance.panelAutoHideMs;
+  if (ms && ms > 0) {
+    autoHideTimer = setTimeout(() => hidePanelWindow(state), ms);
+    autoHideTimer.unref?.();
+  }
+}
+
 function startSampling(state: AppState, win: BrowserWindow): void {
   if (samplingTimer) clearInterval(samplingTimer);
   samplingTimer = setInterval(() => {
@@ -161,7 +178,11 @@ export async function showPanelWindow(state: AppState, initial: PanelState): Pro
   currentState = initial;
   lastDecision = null;
   lastColor = null;
+  clearAutoHide();
   const win = ensurePanelWindow(state);
+  // A reused panel must be hidden before sampling, otherwise the "background"
+  // sample includes the old panel sitting in the same corner.
+  if (win.isVisible()) win.hide();
   win.setBounds(positionForHeight(state, displayForCursor(), win.getBounds().height));
   const ready = !win.webContents.isLoadingMainFrame();
   const present = async (): Promise<void> => {
@@ -169,6 +190,7 @@ export async function showPanelWindow(state: AppState, initial: PanelState): Pro
     win.webContents.send(CH.panelState, currentState);
     win.showInactive();
     startSampling(state, win);
+    scheduleAutoHide(state);
   };
   if (ready) await present();
   else win.once('ready-to-show', () => void present());
@@ -184,6 +206,7 @@ export function updatePanelState(state: AppState, next: PanelState): void {
 export function hidePanelWindow(state: AppState): void {
   if (samplingTimer) clearInterval(samplingTimer);
   samplingTimer = null;
+  clearAutoHide();
   if (panelWindow && !panelWindow.isDestroyed()) {
     panelWindow.setIgnoreMouseEvents(true, { forward: true });
     panelWindow.hide();
@@ -211,13 +234,23 @@ export function registerPanelIpc(state: AppState): void {
   });
 
   ipcMain.on(CH.panelCopy, () => {
-    if (currentState?.answer) {
+    if (!currentState?.answer) return;
+    let copied = false;
+    try {
       writeClipboard(currentState.answer);
-      currentState = { ...currentState, copied: true };
-      panelWindow?.webContents.send(CH.panelState, currentState);
+      copied = true;
+    } catch {
+      // Report the failure to the renderer instead of claiming success.
     }
+    currentState = { ...currentState, copied };
+    panelWindow?.webContents.send(CH.panelState, currentState);
   });
 
   ipcMain.on(CH.panelClose, () => hidePanelWindow(state));
-  ipcMain.on(CH.panelOpenMain, () => state.windows.main?.show());
+  ipcMain.on(CH.panelOpenMain, () => {
+    // Drop the topmost panel before raising the main window, otherwise the
+    // always-on-top panel stays above it.
+    hidePanelWindow(state);
+    state.windows.main?.show();
+  });
 }

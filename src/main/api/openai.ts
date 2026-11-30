@@ -40,25 +40,41 @@ async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let index = buffer.indexOf('\n');
-    while (index >= 0) {
-      const line = buffer.slice(0, index).trim();
-      buffer = buffer.slice(index + 1);
-      if (line.startsWith('data:')) {
-        const data = line.slice(5).trim();
-        if (data) yield data;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index = buffer.indexOf('\n');
+      while (index >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (line.startsWith('data:')) {
+          const data = line.slice(5).trim();
+          if (data) yield data;
+        }
+        index = buffer.indexOf('\n');
       }
-      index = buffer.indexOf('\n');
     }
-  }
-  const tail = buffer.trim();
-  if (tail.startsWith('data:')) {
-    const data = tail.slice(5).trim();
-    if (data) yield data;
+    // Flush any code unit left pending by TextDecoder (e.g. a split CJK char).
+    buffer += decoder.decode();
+    const tail = buffer.trim();
+    if (tail.startsWith('data:')) {
+      const data = tail.slice(5).trim();
+      if (data) yield data;
+    }
+  } finally {
+    // Consumers stop early on [DONE]; release the socket either way.
+    try {
+      await reader.cancel();
+    } catch {
+      // Already closed/cancelled.
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      // Lock already released.
+    }
   }
 }
 
@@ -87,10 +103,27 @@ export async function* streamChat(options: ChatOptions): AsyncGenerator<string> 
 
   for await (const data of sseData(response.body)) {
     if (data === '[DONE]') return;
-    const parsed = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string } }> };
+    let parsed: { choices?: Array<{ delta?: { content?: string } }>; error?: unknown };
+    try {
+      parsed = JSON.parse(data);
+    } catch (error) {
+      throw new ApiError(0, `invalid sse frame: ${data}`);
+    }
+    if (parsed.error !== undefined) {
+      throw new ApiError(0, JSON.stringify(parsed.error));
+    }
     const delta = parsed.choices?.[0]?.delta?.content;
     if (delta) yield delta;
   }
+}
+
+function isRetryable(error: unknown): boolean {
+  // Never retry an explicit abort; only retry network failures and 429/5xx.
+  if (error instanceof Error && error.name === 'AbortError') return false;
+  if (error instanceof ApiError) {
+    return error.status === 0 || error.status === 429 || error.status >= 500;
+  }
+  return true;
 }
 
 export async function* streamChatWithRetry(options: ChatOptions, retries = 1): AsyncGenerator<string> {
@@ -103,7 +136,7 @@ export async function* streamChatWithRetry(options: ChatOptions, retries = 1): A
       }
       return;
     } catch (error) {
-      if (received || attempt >= retries) throw error;
+      if (received || attempt >= retries || !isRetryable(error)) throw error;
     }
   }
 }

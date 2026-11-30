@@ -73,6 +73,18 @@ export function Settings({
           <input type="range" min={0} max={0.3} step={0.01} value={draft.appearance.backdropOpacity} onChange={(event) => setDraft({ ...draft, appearance: { ...draft.appearance, backdropOpacity: Number(event.target.value) } })} />
         </label>
         <label>浮层最大宽度<input value={draft.appearance.panelMaxWidth} onChange={(event) => setDraft({ ...draft, appearance: { ...draft.appearance, panelMaxWidth: Number(event.target.value) } })} /></label>
+        <label>浮层自动隐藏
+          <select
+            value={draft.appearance.panelAutoHideMs ?? 0}
+            onChange={(event) => {
+              const ms = Number(event.target.value);
+              setDraft({ ...draft, appearance: { ...draft.appearance, panelAutoHideMs: ms > 0 ? ms : null } });
+            }}
+          >
+            <option value={0}>关闭</option>
+            <option value={30000}>30 秒</option>
+          </select>
+        </label>
       </section>
 
       <section className="card">

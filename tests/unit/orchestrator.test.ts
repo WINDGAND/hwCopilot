@@ -78,13 +78,18 @@ describe('askQuestion', () => {
     const { chat } = setup();
     const copied: string[] = [];
     const events: string[] = [];
+    const answerEvents: Array<{ answer: string; copied: boolean }> = [];
     const result = await askQuestion(
       deps({ writeClipboard: (text) => copied.push(text) }),
       input(chat.id, '用重要极限'),
-      (event) => events.push(event.type)
+      (event) => {
+        events.push(event.type);
+        if (event.type === 'answer') answerEvents.push({ answer: event.answer, copied: event.copied });
+      }
     );
 
     expect(copied).toEqual(['B']);
+    expect(answerEvents).toEqual([{ answer: 'B', copied: true }]);
     expect(result.status).toBe('ok');
     expect(result.answer).toBe('B');
     expect(result.citations).toHaveLength(1);
@@ -98,6 +103,25 @@ describe('askQuestion', () => {
       answer: 'B',
       status: 'ok'
     });
+  });
+
+  it('reports copied=false when the clipboard write throws', async () => {
+    const { chat } = setup();
+    const answerEvents: Array<{ answer: string; copied: boolean }> = [];
+    const result = await askQuestion(
+      deps({
+        writeClipboard: () => {
+          throw new Error('clipboard locked');
+        }
+      }),
+      input(chat.id),
+      (event) => {
+        if (event.type === 'answer') answerEvents.push({ answer: event.answer, copied: event.copied });
+      }
+    );
+    expect(answerEvents).toEqual([{ answer: 'B', copied: false }]);
+    expect(result.status).toBe('ok');
+    expect(result.answer).toBe('B');
   });
 
   it('never copies when the analysis marker is missing', async () => {

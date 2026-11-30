@@ -27,6 +27,8 @@ function InputApp(): JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      // Ignore Escape while an IME composition is active (keyCode 229).
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') void window.api.input.cancel();
     };
     window.addEventListener('keydown', onKeyDown);

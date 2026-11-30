@@ -57,7 +57,7 @@ export function Chat({
           <button
             key={chat.id}
             className={`chat-item ${chatId === chat.id ? 'active' : ''}`}
-            onClick={() => void load(chat.id)}
+            onClick={() => setChatId(chat.id)}
           >
             {chat.title ?? new Date(chat.createdAt).toLocaleString()}
           </button>
@@ -95,7 +95,7 @@ export function Chat({
           <>
             <header className="row space">
               <h2>{boot.chats.find((chat) => chat.id === chatId)?.title ?? '当前聊天'}</h2>
-              <span className="muted">用 Alt+Q 截图提问</span>
+              <span className="muted">用 {boot.config.hotkeys.capture} 截图提问</span>
             </header>
             <div className="messages">
               {messages.map((message) =>

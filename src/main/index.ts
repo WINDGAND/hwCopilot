@@ -11,6 +11,7 @@ import {
 } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig, saveConfig } from './config';
@@ -40,6 +41,9 @@ import { CH } from '../shared/ipc';
 import type { AppConfig, PanelState } from '../shared/types';
 
 if (process.env.SE_USER_DATA_DIR) {
+  // The directory may not exist yet; create it before Electron derives any
+  // userData-relative paths (cache, logs, etc.) from it.
+  mkdirSync(process.env.SE_USER_DATA_DIR, { recursive: true });
   app.setPath('userData', process.env.SE_USER_DATA_DIR);
 }
 
@@ -83,7 +87,7 @@ if (!app.requestSingleInstanceLock()) {
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: false
+        sandbox: true
       }
     });
     win.once('ready-to-show', () => win.show());
@@ -102,6 +106,22 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   async function startCapture(): Promise<void> {
+    // Without an active chat there is nowhere to attach the screenshot; guide
+    // the user to the main window instead of silently discarding the capture.
+    if (!state.activeChatId) {
+      mainWindow?.show();
+      await showPanelWindow(state, {
+        messageId: 'no-chat-capture',
+        answer: '',
+        analysis: '',
+        citations: [],
+        phase: 'error',
+        copied: false,
+        error: '请先在主窗新建聊天并选择资料库'
+      });
+      return;
+    }
+
     let result: { dataUrl: string; png: Buffer } | null;
     try {
       result = await selectRegion();
@@ -115,7 +135,7 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   app.whenReady().then(() => {
-    protocol.handle('app-image', (request) => {
+    protocol.handle('app-image', async (request) => {
       const url = new URL(request.url);
       let filePath: string;
       try {
@@ -123,11 +143,26 @@ if (!app.requestSingleInstanceLock()) {
       } catch {
         return new Response('bad request', { status: 400 });
       }
-      const userData = app.getPath('userData');
+      // Only PNG screenshots stored under <userData>/images may be served.
+      const imagesDir = resolve(app.getPath('userData'), 'images');
       const resolved = resolve(filePath);
-      const rel = relative(userData, resolved);
+      if (!resolved.toLowerCase().endsWith('.png')) {
+        return new Response('forbidden', { status: 403 });
+      }
+      const rel = relative(imagesDir, resolved);
       if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
         return new Response('forbidden', { status: 403 });
+      }
+      try {
+        // Symlinks inside the images dir must not escape it. Skip the check if
+        // the file does not exist yet; net.fetch will report that itself.
+        const [realImages, realFile] = await Promise.all([realpath(imagesDir), realpath(resolved)]);
+        const realRel = relative(realImages, realFile);
+        if (!realRel || realRel.startsWith('..') || isAbsolute(realRel)) {
+          return new Response('forbidden', { status: 403 });
+        }
+      } catch {
+        // Containment was already verified on the resolved path above.
       }
       return net.fetch(pathToFileURL(resolved).toString());
     });
@@ -184,12 +219,18 @@ if (!app.requestSingleInstanceLock()) {
         }
       });
       state.ingestManager = manager;
-      for (const document of listAllDocuments(state.db)) {
-        if (document.status === 'pending') {
-          // Mark as processing before enqueueing so the UI does not show 待处理 while they run.
-          updateDocumentStatus(state.db, document.id, 'processing');
-          manager.enqueue(document.id);
+      try {
+        for (const document of listAllDocuments(state.db)) {
+          if (document.status === 'pending') {
+            // Mark as processing before enqueueing so the UI does not show 待处理 while they run.
+            updateDocumentStatus(state.db, document.id, 'processing');
+            manager.enqueue(document.id);
+          }
         }
+      } catch (error) {
+        // A failure while re-enqueueing pending documents must not prevent the
+        // windows and IPC handlers below from being created.
+        console.error('pending ingest enqueue failed', error);
       }
     }
 
@@ -283,7 +324,7 @@ if (!app.requestSingleInstanceLock()) {
           },
           (event) => {
             if (event.type === 'answer') {
-              patch({ answer: event.answer, copied: true });
+              patch({ answer: event.answer, copied: event.copied });
             } else if (event.type === 'analysis') {
               patch({ analysis: event.analysis });
             } else if (event.type === 'citations') {
@@ -361,6 +402,9 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     app.on('second-instance', () => mainWindow?.show());
+  }).catch((error: unknown) => {
+    console.error('startup failed', error);
+    dialog.showErrorBox('启动失败', error instanceof Error ? error.message : String(error));
   });
 
   app.on('before-quit', () => {

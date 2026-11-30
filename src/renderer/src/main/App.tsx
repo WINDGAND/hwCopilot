@@ -42,6 +42,9 @@ export function App(): JSX.Element {
   if (!boot) {
     return <main className="loading">{bootError ? `加载失败：${bootError}` : '加载中…'}</main>;
   }
+  if (bootError) {
+    return <main className="loading">加载失败：{bootError}</main>;
+  }
   if (onboarding === null) return <main className="loading">加载中…</main>;
   if (onboarding) {
     return (

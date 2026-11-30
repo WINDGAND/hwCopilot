@@ -86,7 +86,7 @@ export async function selectRegion(): Promise<{ dataUrl: string; png: Buffer } |
             preload: join(__dirname, '../preload/index.js'),
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false
+            sandbox: true
           }
         });
         win.setAlwaysOnTop(true, 'screen-saver');

@@ -39,6 +39,10 @@ import { writeClipboard } from './answer/clipboard';
 import { CH } from '../shared/ipc';
 import type { AppConfig, PanelState } from '../shared/types';
 
+if (process.env.SE_USER_DATA_DIR) {
+  app.setPath('userData', process.env.SE_USER_DATA_DIR);
+}
+
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app-image', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ]);
@@ -340,7 +344,10 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     try {
-      tray = createTray(join(app.getAppPath(), 'resources', 'tray.png'), {
+      const trayIcon = app.isPackaged
+        ? join(process.resourcesPath, 'tray.png')
+        : join(app.getAppPath(), 'resources', 'tray.png');
+      tray = createTray(trayIcon, {
         onNewChat: () => mainWindow?.show(),
         onOpenMain: () => mainWindow?.show(),
         onSettings: () => mainWindow?.show(),

@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs run",
     "test:watch": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs",
-    "e2e": "playwright test",
+    "e2e": "npm run build && playwright test",
     "icons": "node scripts/generate-icons.mjs",
     "postinstall": "electron-builder install-app-deps && npm run icons",
     "dist": "npm run build && electron-builder"

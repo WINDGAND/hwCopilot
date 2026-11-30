@@ -100,6 +100,7 @@ export interface AnswerResult {
   citations: Citation[];
   status: MessageStatus;
   raw: string;
+  retrievalFailed: boolean;
 }
 
 export interface PanelState {
@@ -110,4 +111,5 @@ export interface PanelState {
   phase: 'streaming' | 'ok' | 'incomplete' | 'error';
   copied: boolean;
   error?: string;
+  retrievalFailed?: boolean;
 }

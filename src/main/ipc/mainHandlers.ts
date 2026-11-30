@@ -1,7 +1,7 @@
 import { dialog, ipcMain } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type { AppConfig, ModelConfig } from '../../shared/types';
 import type { BootstrapState, ConnectionResult, ImportResult, SaveConfigResult } from '../../shared/ipc';
 import { CH } from '../../shared/ipc';
@@ -90,6 +90,14 @@ export function registerMainIpc(deps: MainIpcDeps): void {
 
   ipcMain.handle(CH.mainImportFiles, async (_event, libraryId: string): Promise<ImportResult> => {
     const db = requireDb(deps);
+    const libraries = listLibraries(db);
+    if (!libraries.some((library) => library.id === libraryId)) throw new Error('library not found');
+
+    const librariesRoot = resolve(deps.dataRoot, 'libraries');
+    const directory = resolve(librariesRoot, libraryId);
+    const rel = relative(librariesRoot, directory);
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('invalid library path');
+
     const picked = await dialog.showOpenDialog({
       properties: ['openFile', 'multiSelections'],
       filters: [{ name: 'PDF', extensions: ['pdf'] }]
@@ -116,21 +124,29 @@ export function registerMainIpc(deps: MainIpcDeps): void {
           skipped += 1;
           continue;
         }
-        const directory = join(deps.dataRoot, 'libraries', libraryId);
         mkdirSync(directory, { recursive: true });
         const filePath = join(directory, `${randomUUID()}.pdf`);
         writeFileSync(filePath, buffer);
 
-        const document = createDocument(db, {
-          libraryId,
-          title: basename(sourcePath),
-          filePath,
-          sha256,
-          pageCount: null
-        });
-        updateDocumentStatus(db, document.id, 'processing');
-        deps.state.ingestManager?.enqueue(document.id);
-        imported += 1;
+        try {
+          const document = createDocument(db, {
+            libraryId,
+            title: basename(sourcePath),
+            filePath,
+            sha256,
+            pageCount: null
+          });
+          updateDocumentStatus(db, document.id, 'processing');
+          deps.state.ingestManager?.enqueue(document.id);
+          imported += 1;
+        } catch (error) {
+          try {
+            if (existsSync(filePath)) unlinkSync(filePath);
+          } catch {
+            // Ignore cleanup failures; the file is still counted as failed.
+          }
+          throw error;
+        }
       } catch {
         failed += 1;
       }
@@ -160,13 +176,20 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   ipcMain.handle(CH.mainSaveConfig, (_event, config: AppConfig): SaveConfigResult => {
     validateModels(config.models);
     const previousDim = deps.state.config?.models.embeddingDim;
+    const dimChanged = Boolean(deps.state.db && previousDim && previousDim !== config.models.embeddingDim);
+
+    // Migrate the vector table before persisting the new config: if the
+    // migration throws, the old config must stay in effect.
+    if (dimChanged && deps.state.db) {
+      recreateVectorTable(deps.state.db, config.models.embeddingDim);
+    }
+
     saveConfig(deps.configFile, config);
     deps.state.config = config;
     const hotkeys = deps.applyHotkeys(config);
 
     let reindexed = false;
-    if (deps.state.db && previousDim && previousDim !== config.models.embeddingDim) {
-      recreateVectorTable(deps.state.db, config.models.embeddingDim);
+    if (dimChanged && deps.state.db) {
       for (const document of listAllDocuments(deps.state.db)) {
         deps.state.ingestManager?.enqueue(document.id);
       }

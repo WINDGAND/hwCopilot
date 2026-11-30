@@ -28,9 +28,18 @@ let tray: Tray | null = null;
 let secrets: SecretStore | null = null;
 let quitting = false;
 
-function notifyMain(): void {
+function sendToMain(channel: string, ...args: unknown[]): void {
   const win = state.windows.main;
-  if (win && !win.isDestroyed()) win.webContents.send(CH.mainStateChanged);
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  try {
+    win.webContents.send(channel, ...args);
+  } catch {
+    // Never let a window send failure throw inside ingest manager callbacks.
+  }
+}
+
+function notifyMain(): void {
+  sendToMain(CH.mainStateChanged);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -109,10 +118,7 @@ if (!app.requestSingleInstanceLock()) {
           },
         getApiKey: () => secrets?.load() ?? '',
         onProgress: (documentId, stage, done, total) => {
-          const win = state.windows.main;
-          if (win && !win.isDestroyed()) {
-            win.webContents.send(CH.mainProgress, { documentId, stage, done, total });
-          }
+          sendToMain(CH.mainProgress, { documentId, stage, done, total });
         },
         onResult: (documentId, result) => {
           try {
@@ -137,7 +143,11 @@ if (!app.requestSingleInstanceLock()) {
       });
       state.ingestManager = manager;
       for (const document of listAllDocuments(state.db)) {
-        if (document.status === 'pending') manager.enqueue(document.id);
+        if (document.status === 'pending') {
+          // Mark as processing before enqueueing so the UI does not show 待处理 while they run.
+          updateDocumentStatus(state.db, document.id, 'processing');
+          manager.enqueue(document.id);
+        }
       }
     }
 

@@ -8,11 +8,17 @@ type Tab = 'libraries' | 'settings';
 
 export function App(): JSX.Element {
   const [boot, setBoot] = useState<BootstrapState | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('libraries');
   const [onboarding, setOnboarding] = useState<boolean | null>(null);
 
   const refresh = useCallback(async () => {
-    setBoot(await window.api.main.bootstrap());
+    try {
+      setBoot(await window.api.main.bootstrap());
+      setBootError(null);
+    } catch (error) {
+      setBootError(error instanceof Error ? error.message : String(error));
+    }
   }, []);
 
   useEffect(() => {
@@ -31,7 +37,9 @@ export function App(): JSX.Element {
     );
   }, [boot, onboarding]);
 
-  if (!boot) return <main className="loading">加载中…</main>;
+  if (!boot) {
+    return <main className="loading">{bootError ? `加载失败：${bootError}` : '加载中…'}</main>;
+  }
   if (onboarding === null) return <main className="loading">加载中…</main>;
   if (onboarding) {
     return (

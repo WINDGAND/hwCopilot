@@ -679,7 +679,7 @@ describe('database', () => {
     const source = getChunksWithSource(db, [chunkIds[2]]);
     expect(source[0].libraryName).toBe('高数');
     expect(source[0].fileName).toBe('上册.pdf');
-    expect(source[0].pageFrom).toBe(3);
+    expect(source[0].pageFrom).toBe(5);
   });
 
   it('cascades library delete and clears vectors', () => {
@@ -1116,7 +1116,7 @@ export function insertVectors(db: Db, chunkIds: number[], vectors: number[][]): 
   const insert = db.raw.prepare('INSERT INTO vec_chunks(rowid, embedding) VALUES (?, ?)');
   const tx = db.raw.transaction(() => {
     for (let i = 0; i < chunkIds.length; i += 1) {
-      insert.run(chunkIds[i], toBlob(normalize(vectors[i])));
+      insert.run(BigInt(chunkIds[i]), toBlob(normalize(vectors[i])));
     }
   });
   tx();

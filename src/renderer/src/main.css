@@ -926,6 +926,34 @@ kbd {
   max-width: 560px;
 }
 
+.model-field {
+  max-width: 620px;
+  margin-bottom: 18px;
+}
+
+.model-field label {
+  margin-bottom: 0;
+}
+
+.model-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.model-actions button {
+  flex: 0 0 auto;
+  padding: 6px 13px;
+}
+
+.test-result {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .settings-actions {
   display: flex;
   align-items: center;

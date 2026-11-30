@@ -54,7 +54,13 @@ export function Settings({
       }
       return;
     }
-    const result = await window.api.main.testConnection(role);
+    const key = role === 'chat' ? 'chatModel' : 'visionModel';
+    const result = await window.api.main.testConnection({
+      role,
+      baseUrl: draft.models.baseUrl,
+      apiKey: apiKey.trim(),
+      model: draft.models[key]
+    });
     setTests((prev) => ({ ...prev, [role]: `${result.ok ? '✓' : '✗'} ${result.message}` }));
   };
 
@@ -89,18 +95,20 @@ export function Settings({
           {(['chat', 'vision', 'embedding'] as const).map((role) => {
             const key = role === 'chat' ? 'chatModel' : role === 'vision' ? 'visionModel' : 'embeddingModel';
             return (
-              <div key={role} className="row">
-                <label className="grow">
+              <div key={role} className="model-field">
+                <label>
                   {role === 'chat' ? '聊天模型' : role === 'vision' ? '视觉模型' : 'Embedding 模型'}
                   <input
                     value={draft.models[key]}
                     onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: event.target.value } })}
                   />
                 </label>
-                <button type="button" className="secondary" onClick={() => void test(role)}>
-                  测试
-                </button>
-                {tests[role] ? <span className="test-result">{tests[role]}</span> : null}
+                <div className="model-actions">
+                  <button type="button" className="secondary" onClick={() => void test(role)}>
+                    测试
+                  </button>
+                  {tests[role] ? <span className="test-result">{tests[role]}</span> : null}
+                </div>
               </div>
             );
           })}

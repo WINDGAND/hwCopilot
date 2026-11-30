@@ -88,6 +88,13 @@ export interface ConnectionResult {
   message: string;
 }
 
+export interface TestConnectionInput {
+  role: 'chat' | 'vision' | 'embedding';
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+}
+
 export interface ProbeEmbeddingInput {
   baseUrl: string;
   apiKey: string;

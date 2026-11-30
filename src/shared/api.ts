@@ -33,7 +33,7 @@ export interface PreloadApi {
     reindexLibrary(id: string): Promise<void>;
     saveConfig(config: import('./types').AppConfig): Promise<import('./ipc').SaveConfigResult>;
     saveApiKey(key: string): Promise<void>;
-    testConnection(role: 'chat' | 'vision' | 'embedding'): Promise<import('./ipc').ConnectionResult>;
+    testConnection(input: import('./ipc').TestConnectionInput): Promise<import('./ipc').ConnectionResult>;
     probeEmbedding(input: import('./ipc').ProbeEmbeddingInput): Promise<import('./ipc').ProbeEmbeddingResult>;
     createChat(libraryIds: string[]): Promise<import('./types').ChatRecord>;
     selectChat(chatId: string): Promise<void>;

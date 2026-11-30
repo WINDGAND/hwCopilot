@@ -9,7 +9,8 @@ import type {
   ImportResult,
   ProbeEmbeddingInput,
   ProbeEmbeddingResult,
-  SaveConfigResult
+  SaveConfigResult,
+  TestConnectionInput
 } from '../../shared/ipc';
 import { CH } from '../../shared/ipc';
 import type { AppState } from '../appState';
@@ -33,10 +34,23 @@ import { createChat, listChats } from '../db/chats';
 import { listMessages, searchMessages } from '../db/messages';
 import { recreateVectorTable } from '../db/database';
 import { LIMITS } from '../../shared/constants';
-import { completeChat, embedTexts, extractQuestion } from '../api/openai';
+import { ApiError, completeChat, embedTexts, extractQuestion } from '../api/openai';
 
 const PIXEL_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+/** Prefer the provider's own message over "api error 404: {…json…}". */
+function connectionError(error: unknown): string {
+  if (error instanceof ApiError) {
+    try {
+      const parsed = JSON.parse(error.body) as { error?: { message?: string } };
+      if (parsed.error?.message) return parsed.error.message;
+    } catch {
+      // Not JSON; fall through to the generic message.
+    }
+  }
+  return error instanceof Error ? error.message : String(error);
+}
 
 export interface MainIpcDeps {
   state: AppState;
@@ -253,31 +267,45 @@ export function registerMainIpc(deps: MainIpcDeps): void {
 
   ipcMain.handle(
     CH.mainTestConnection,
-    async (_event, role: 'chat' | 'vision' | 'embedding'): Promise<ConnectionResult> => {
+    async (_event, input: TestConnectionInput | string): Promise<ConnectionResult> => {
       const config = deps.state.config;
-      const apiKey = deps.secrets.load();
       if (!config) return { ok: false, message: '配置未加载' };
-      if (!apiKey) return { ok: false, message: '请先保存 API Key' };
-      const base = { baseUrl: config.models.baseUrl, apiKey };
+      const role = typeof input === 'string' ? input : input?.role;
+      if (role !== 'chat' && role !== 'vision' && role !== 'embedding') {
+        return { ok: false, message: '未知的测试类型' };
+      }
+      const draft = typeof input === 'string' ? null : input;
+      const baseUrl = String(draft?.baseUrl || config.models.baseUrl).trim();
+      const apiKey = String(draft?.apiKey || '').trim() || deps.secrets.load();
+      const fallback =
+        role === 'chat'
+          ? config.models.chatModel
+          : role === 'vision'
+            ? config.models.visionModel
+            : config.models.embeddingModel;
+      const model = String(draft?.model || fallback).trim();
+      if (!baseUrl || !model) return { ok: false, message: '请填写 Base URL 与模型' };
+      if (!apiKey) return { ok: false, message: '请先填写或保存 API Key' };
+      const base = { baseUrl, apiKey };
       try {
         if (role === 'chat') {
           await completeChat({
             ...base,
-            model: config.models.chatModel,
+            model,
             messages: [{ role: 'user', content: '只回复 ok' }]
           });
         } else if (role === 'embedding') {
-          await embedTexts({ ...base, model: config.models.embeddingModel, input: ['ping'] });
+          await embedTexts({ ...base, model, input: ['ping'] });
         } else {
           await extractQuestion({
             ...base,
-            model: config.models.visionModel,
+            model,
             imageDataUrl: PIXEL_PNG
           });
         }
         return { ok: true, message: '连接成功' };
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, message: connectionError(error) };
       }
     }
   );
@@ -296,7 +324,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
         if (!dimension) return { ok: false, message: '接口未返回向量' };
         return { ok: true, message: `连接成功，向量维度 ${dimension}`, dimension };
       } catch (error) {
-        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, message: connectionError(error) };
       }
     }
   );

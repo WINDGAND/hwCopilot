@@ -17,6 +17,7 @@
 - 检索默认：候选 500、阈值 0.30、返回 12、进入提示词最多 8 条。
 - 切块：约 600 字、重叠 15%、不跨页。
 - 请求超时 60 s，自动重试 1 次（仅在未收到任何分片时重试）。
+- `pdfjs-dist` 固定 4.10.38（ESM）；Electron 主进程与 worker 为 CJS，必须通过运行时动态 `import()` 加载；打包时必须 `asarUnpack` 整个 `pdfjs-dist`。
 - 不实现任何反监测、反截屏、伪装或规避性功能。
 - 每个任务结束时测试必须全绿；**若用户暂不允许 git 提交，跳过 commit 步骤，但不得跳过测试与构建验证**。
 - 代码注释与提交信息使用英文，界面文案使用中文。
@@ -2553,6 +2554,8 @@ git commit -m "feat: add openai-compatible streaming client"
   - `interface PipelineDeps { extractPdf; renderPageToPng; transcribeImage; embedTexts }`
   - `runIngestPipeline(input, deps, onProgress?): Promise<{ pageCount: number; chunks: TextChunk[]; vectors: number[][] }>`
   - `persistIngestResult(db: Db, documentId: string, result: { pageCount: number; chunks: TextChunk[]; vectors: number[][] }): void`
+
+**实现备注（已落地，提交 1b8adf8）：** `src/main/rag/pdf.ts` 不使用静态 import，而是通过 `new Function('specifier', 'return import(specifier)')` 懒加载 `pdfjs-dist/legacy/build/pdf.mjs`，以适配 CJS 主进程/worker；打包路径指向 `app.asar.unpacked`。Task 15 必须保留 `pdfjs-dist` 的 asarUnpack。
 
 - [ ] **Step 1: 编写切块失败测试**
 
@@ -7926,6 +7929,7 @@ asarUnpack:
   - node_modules/better-sqlite3/**
   - node_modules/sqlite-vec*/**
   - node_modules/@napi-rs/**
+  - node_modules/pdfjs-dist/**
 extraResources:
   - from: resources/tray.png
     to: tray.png

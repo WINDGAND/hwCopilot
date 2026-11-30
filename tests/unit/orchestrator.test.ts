@@ -93,7 +93,11 @@ describe('askQuestion', () => {
 
     const messages = listMessages(db, chat.id);
     expect(messages).toHaveLength(2);
-    expect(messages[1]).toMatchObject({ role: 'assistant', answer: 'B', status: 'ok' });
+    expect(messages.find((message) => message.role === 'assistant')).toMatchObject({
+      role: 'assistant',
+      answer: 'B',
+      status: 'ok'
+    });
   });
 
   it('never copies when the analysis marker is missing', async () => {
@@ -131,7 +135,7 @@ describe('askQuestion', () => {
     expect(result.status).toBe('error');
     expect(events).toContain('error');
     const messages = listMessages(db, chat.id);
-    expect(messages[1].status).toBe('error');
+    expect(messages.find((message) => message.role === 'assistant')?.status).toBe('error');
   });
 
   it('falls back to the note when question recognition fails', async () => {
@@ -152,7 +156,18 @@ describe('askQuestion', () => {
       input(chat.id, '只写最终答案')
     );
     expect(copied).toBe('C');
-    expect(JSON.stringify((received as ChatOptions | null)?.messages)).toContain('只写最终答案');
+    const messages = (received as ChatOptions | null)?.messages ?? [];
+    const userMessage = messages.find((message) => message.role === 'user');
+    const userText =
+      typeof userMessage?.content === 'string'
+        ? userMessage.content
+        : (userMessage?.content ?? [])
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('');
+    expect(userText).toContain('题目：\n只写最终答案');
+    expect(userText).not.toContain('（见截图）');
+    expect(JSON.stringify(messages)).not.toContain('（见截图）');
   });
 
   it('rejects chats without mounted libraries', async () => {

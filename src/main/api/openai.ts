@@ -1,0 +1,196 @@
+import type { ChatMessage, QuestionInfo, QuestionType } from '../../shared/types';
+import { buildQuestionMessages } from '../answer/prompt';
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly body: string) {
+    super(`api error ${status}: ${body.slice(0, 200)}`);
+    this.name = 'ApiError';
+  }
+}
+
+export interface ApiOptions {
+  baseUrl: string;
+  apiKey: string;
+  timeoutMs?: number;
+}
+
+export interface ChatOptions extends ApiOptions {
+  model: string;
+  messages: ChatMessage[];
+  jsonMode?: boolean;
+  signal?: AbortSignal;
+}
+
+const DEFAULT_TIMEOUT_MS = 60000;
+
+function endpoint(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}${path}`;
+}
+
+function requestSignal(options: ApiOptions, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+function headers(apiKey: string): Record<string, string> {
+  return { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` };
+}
+
+async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let index = buffer.indexOf('\n');
+    while (index >= 0) {
+      const line = buffer.slice(0, index).trim();
+      buffer = buffer.slice(index + 1);
+      if (line.startsWith('data:')) {
+        const data = line.slice(5).trim();
+        if (data) yield data;
+      }
+      index = buffer.indexOf('\n');
+    }
+  }
+  const tail = buffer.trim();
+  if (tail.startsWith('data:')) {
+    const data = tail.slice(5).trim();
+    if (data) yield data;
+  }
+}
+
+export async function* streamChat(options: ChatOptions): AsyncGenerator<string> {
+  const response = await fetch(endpoint(options.baseUrl, '/chat/completions'), {
+    method: 'POST',
+    headers: headers(options.apiKey),
+    signal: requestSignal(options, options.signal),
+    body: JSON.stringify({
+      model: options.model,
+      messages: options.messages,
+      stream: true,
+      ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
+    })
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    if (options.jsonMode && response.status === 400) {
+      yield* streamChat({ ...options, jsonMode: false });
+      return;
+    }
+    throw new ApiError(response.status, body);
+  }
+  if (!response.body) throw new ApiError(0, 'empty response body');
+
+  for await (const data of sseData(response.body)) {
+    if (data === '[DONE]') return;
+    const parsed = JSON.parse(data) as { choices?: Array<{ delta?: { content?: string } }> };
+    const delta = parsed.choices?.[0]?.delta?.content;
+    if (delta) yield delta;
+  }
+}
+
+export async function* streamChatWithRetry(options: ChatOptions, retries = 1): AsyncGenerator<string> {
+  for (let attempt = 0; ; attempt += 1) {
+    let received = false;
+    try {
+      for await (const delta of streamChat(options)) {
+        received = true;
+        yield delta;
+      }
+      return;
+    } catch (error) {
+      if (received || attempt >= retries) throw error;
+    }
+  }
+}
+
+export async function completeChat(options: ChatOptions): Promise<string> {
+  const response = await fetch(endpoint(options.baseUrl, '/chat/completions'), {
+    method: 'POST',
+    headers: headers(options.apiKey),
+    signal: requestSignal(options, options.signal),
+    body: JSON.stringify({
+      model: options.model,
+      messages: options.messages,
+      stream: false,
+      ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
+    })
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    if (options.jsonMode && response.status === 400) {
+      return completeChat({ ...options, jsonMode: false });
+    }
+    throw new ApiError(response.status, body);
+  }
+
+  const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const content = payload.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') throw new ApiError(0, 'missing message content');
+  return content;
+}
+
+export async function embedTexts(
+  options: ApiOptions & { model: string; input: string[]; signal?: AbortSignal }
+): Promise<number[][]> {
+  const response = await fetch(endpoint(options.baseUrl, '/embeddings'), {
+    method: 'POST',
+    headers: headers(options.apiKey),
+    signal: requestSignal(options, options.signal),
+    body: JSON.stringify({ model: options.model, input: options.input })
+  });
+
+  if (!response.ok) throw new ApiError(response.status, await response.text());
+
+  const payload = (await response.json()) as { data?: Array<{ embedding: number[] }> };
+  if (!payload.data || payload.data.length !== options.input.length) {
+    throw new ApiError(0, 'embedding count mismatch');
+  }
+  return payload.data.map((item) => item.embedding);
+}
+
+const ALLOWED_TYPES: QuestionType[] = ['mcq', 'fill', 'short', 'calc', 'proof', 'judge', 'other'];
+
+export async function extractQuestion(
+  options: ApiOptions & { model: string; imageDataUrl: string }
+): Promise<QuestionInfo> {
+  const content = await completeChat({
+    ...options,
+    messages: buildQuestionMessages(options.imageDataUrl),
+    jsonMode: true,
+    timeoutMs: 30000
+  });
+  const cleaned = content
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/```\s*$/, '')
+    .trim();
+  const parsed = JSON.parse(cleaned) as { type?: string; question_text?: string };
+  const type = ALLOWED_TYPES.includes(parsed.type as QuestionType)
+    ? (parsed.type as QuestionType)
+    : 'other';
+  return { type, questionText: parsed.question_text ?? '' };
+}
+
+const TRANSCRIBE_PROMPT = '请忠实转写图片中的文字，用于资料索引。保留公式与符号，输出纯文本，不要解释、不要总结。';
+
+export async function transcribeImage(
+  options: ApiOptions & { model: string; imageDataUrl: string }
+): Promise<string> {
+  return completeChat({
+    ...options,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: TRANSCRIBE_PROMPT },
+          { type: 'image_url', image_url: { url: options.imageDataUrl } }
+        ]
+      }
+    ]
+  });
+}

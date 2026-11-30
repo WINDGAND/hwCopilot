@@ -1,0 +1,48 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { -webkit-app-region: drag; }
+.input-bar {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  height: 100%;
+  padding: 14px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+.thumb {
+  width: 96px;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+  opacity: 0.9;
+  -webkit-app-region: no-drag;
+}
+.field { flex: 1; display: flex; flex-direction: column; -webkit-app-region: no-drag; }
+textarea {
+  flex: 1;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #ffffff;
+  font: 15px/1.5 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  caret-color: #ffffff;
+}
+textarea::placeholder { color: rgba(255, 255, 255, 0.65); }
+.hint { font-size: 11px; opacity: 0.7; margin-top: 4px; }
+.send {
+  -webkit-app-region: no-drag;
+  align-self: flex-end;
+  padding: 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+  font: 13px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}

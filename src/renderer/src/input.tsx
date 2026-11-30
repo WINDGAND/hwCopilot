@@ -1,0 +1,60 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { InputInit } from '../../shared/ipc';
+import './input.css';
+
+function InputApp(): JSX.Element {
+  const [image, setImage] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  const focusField = (): void => {
+    window.setTimeout(() => field.current?.focus(), 30);
+  };
+
+  useEffect(() => {
+    void window.api.input.getInit().then((init: InputInit) => {
+      setImage(init.imageDataUrl);
+      focusField();
+    });
+    const off = window.api.input.onShow((init) => {
+      setImage(init.imageDataUrl);
+      setText('');
+      focusField();
+    });
+    return off;
+  }, []);
+
+  const canSend = Boolean(text.trim() || image);
+  const send = (): void => {
+    if (!canSend) return;
+    void window.api.input.send(text);
+  };
+
+  return (
+    <div className="input-bar">
+      {image && <img className="thumb" src={image} alt="" />}
+      <div className="field">
+        <textarea
+          ref={field}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault();
+              send();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              void window.api.input.cancel();
+            }
+          }}
+          placeholder="补充要求，回车发送"
+        />
+        <div className="hint">Enter 发送 · Shift+Enter 换行 · Esc 取消</div>
+      </div>
+      <button className="send" onClick={send} disabled={!canSend}>发送</button>
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<InputApp />);

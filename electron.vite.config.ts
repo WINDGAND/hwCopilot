@@ -26,7 +26,11 @@ export default defineConfig({
     plugins: [react()],
     build: {
       rollupOptions: {
-        input: { main: r('src/renderer/index.html') }
+        input: {
+          main: r('src/renderer/index.html'),
+          overlay: r('src/renderer/overlay.html'),
+          input: r('src/renderer/input.html')
+        }
       }
     }
   }

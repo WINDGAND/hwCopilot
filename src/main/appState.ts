@@ -6,6 +6,7 @@ export interface AppState {
   db: Db | null;
   activeChatId: string | null;
   pendingImage: { dataUrl: string; png: Buffer } | null;
+  pendingNote: string;
   ingestManager: IngestManager | null;
   windows: {
     main: BrowserWindow | null;
@@ -19,6 +20,7 @@ export function createAppState(): AppState {
     db: null,
     activeChatId: null,
     pendingImage: null,
+    pendingNote: '',
     ingestManager: null,
     windows: { main: null, input: null, panel: null }
   };

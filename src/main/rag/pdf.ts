@@ -1,9 +1,9 @@
 import { createCanvas } from '@napi-rs/canvas';
 import { readFile } from 'node:fs/promises';
-// The legacy build works under Electron's Node runtime. pdfjs-dist v4 ships
-// only the ESM file at this path (there is no legacy/build/pdf.js).
-// @ts-ignore pdfjs-dist does not publish types for this deep build path.
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+// Pin pdfjs-dist v3 (the last release with a CommonJS legacy build) because
+// Electron's main/utility processes are bundled as CJS: v4's legacy build is
+// ESM-only and would throw ERR_REQUIRE_ESM at runtime.
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.js';
 
 export interface ExtractedPage {
   pageNumber: number;

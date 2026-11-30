@@ -26,8 +26,11 @@ function displayForCursor(): Electron.Display {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
 }
 
-function positionForHeight(state: AppState, height: number): { x: number; y: number; width: number } {
-  const display = displayForCursor();
+function positionForHeight(
+  state: AppState,
+  display: Electron.Display,
+  height: number
+): { x: number; y: number; width: number } {
   const margin = panelMargin(state);
   const width = panelWidth(state);
   const x = display.workArea.x + display.workArea.width - width - margin;
@@ -39,7 +42,7 @@ function ensurePanelWindow(state: AppState): BrowserWindow {
   if (panelWindow && !panelWindow.isDestroyed()) return panelWindow;
 
   const height = 220;
-  const position = positionForHeight(state, height);
+  const position = positionForHeight(state, displayForCursor(), height);
   panelWindow = new BrowserWindow({
     x: position.x,
     y: position.y,
@@ -74,7 +77,7 @@ function ensurePanelWindow(state: AppState): BrowserWindow {
   return panelWindow;
 }
 
-async function captureDisplayThumb(display: Electron.Display): Promise<Electron.NativeImage> {
+async function captureDisplayThumb(display: Electron.Display): Promise<Electron.NativeImage | null> {
   const sources = await desktopCapturer.getSources({
     types: ['screen'],
     thumbnailSize: {
@@ -82,9 +85,10 @@ async function captureDisplayThumb(display: Electron.Display): Promise<Electron.
       height: Math.max(1, Math.ceil(display.size.height / 2))
     }
   });
+  if (sources.length === 0) return null;
   const source =
     sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[0];
-  return source.thumbnail;
+  return source?.thumbnail ?? null;
 }
 
 async function sampleAndSend(state: AppState, win: BrowserWindow, initial: boolean): Promise<void> {
@@ -104,6 +108,7 @@ async function sampleAndSend(state: AppState, win: BrowserWindow, initial: boole
 
   const display = screen.getDisplayMatching(win.getBounds());
   const thumb = await captureDisplayThumb(display);
+  if (!thumb) return;
   const size = thumb.getSize();
   const rects = initial ? [win.getBounds()] : ringRects(win.getBounds(), 16);
 
@@ -141,6 +146,7 @@ function startSampling(state: AppState, win: BrowserWindow): void {
 export async function showPanelWindow(state: AppState, initial: PanelState): Promise<void> {
   currentState = initial;
   lastDecision = null;
+  lastColor = null;
   const win = ensurePanelWindow(state);
   const ready = !win.webContents.isLoadingMainFrame();
   const present = async (): Promise<void> => {
@@ -175,7 +181,7 @@ export function registerPanelIpc(state: AppState): void {
     const display = screen.getDisplayMatching(panelWindow.getBounds());
     const maxHeight = Math.floor(display.workArea.height * 0.6);
     const nextHeight = Math.max(80, Math.min(Math.round(height), maxHeight));
-    const position = positionForHeight(state, nextHeight);
+    const position = positionForHeight(state, display, nextHeight);
     panelWindow.setBounds({ x: position.x, y: position.y, width: position.width, height: nextHeight });
   });
 

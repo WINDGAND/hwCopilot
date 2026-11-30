@@ -27,6 +27,11 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('尽可能简短');
     expect(SYSTEM_PROMPT).toContain('【引用】写「无」');
   });
+
+  it('contains judge and other answer rules', () => {
+    expect(SYSTEM_PROMPT).toContain('判断题写「正确/错误」并给出必要依据');
+    expect(SYSTEM_PROMPT).toContain('其他题型按题目要求给出结论与必要依据');
+  });
 });
 
 describe('formatSourceBlocks', () => {

@@ -8,6 +8,7 @@ import { createTray } from './tray';
 import { HotkeyManager } from './hotkeys';
 import { registerOverlayIpc, selectRegion } from './windows/overlay';
 import { hideInputWindow, registerInputIpc, showInputWindow } from './windows/input';
+import { CH } from '../shared/ipc';
 
 const state = createAppState();
 let mainWindow: BrowserWindow | null = null;
@@ -49,7 +50,13 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   async function startCapture(): Promise<void> {
-    const result = await selectRegion();
+    let result: { dataUrl: string; png: Buffer } | null;
+    try {
+      result = await selectRegion();
+    } catch (error) {
+      console.error('capture failed', error);
+      return;
+    }
     if (!result) return;
     state.pendingImage = { dataUrl: result.dataUrl, png: result.png };
     showInputWindow(state);
@@ -71,7 +78,7 @@ if (!app.requestSingleInstanceLock()) {
     registerOverlayIpc();
     registerInputIpc(state);
     ipcMain.handle('app:ping', () => 'pong');
-    ipcMain.handle('input:send', (_event, text: string) => {
+    ipcMain.handle(CH.inputSend, (_event, text: string) => {
       const hasImage = Boolean(state.pendingImage);
       state.pendingNote = text;
       hideInputWindow(state);

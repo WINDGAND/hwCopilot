@@ -25,6 +25,14 @@ function InputApp(): JSX.Element {
     return off;
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') void window.api.input.cancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const canSend = Boolean(text.trim() || image);
   const send = (): void => {
     if (!canSend) return;
@@ -40,6 +48,7 @@ function InputApp(): JSX.Element {
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
               send();

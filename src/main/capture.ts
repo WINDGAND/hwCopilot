@@ -20,13 +20,16 @@ export async function captureAllDisplays(): Promise<DisplayCapture[]> {
     types: ['screen'],
     thumbnailSize: { width: maxWidth, height: maxHeight }
   });
+  if (sources.length === 0) return [];
 
-  return displays.map((display, index) => {
+  const captures: DisplayCapture[] = [];
+  for (const [index, display] of displays.entries()) {
     const source =
       sources.find((candidate) => candidate.display_id === String(display.id)) ??
       sources[index] ??
       sources[0];
-    return {
+    if (!source) continue;
+    captures.push({
       displayId: display.id,
       bounds: {
         x: display.bounds.x,
@@ -37,8 +40,9 @@ export async function captureAllDisplays(): Promise<DisplayCapture[]> {
       scaleFactor: display.scaleFactor,
       image: source.thumbnail,
       dataUrl: source.thumbnail.toDataURL()
-    };
-  });
+    });
+  }
+  return captures;
 }
 
 export function cropCapture(

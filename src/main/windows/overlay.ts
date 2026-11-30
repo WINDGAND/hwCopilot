@@ -12,6 +12,7 @@ interface PendingSelection {
 }
 
 let pending: PendingSelection | null = null;
+let selecting = false;
 let registered = false;
 
 function finish(result: { dataUrl: string; png: Buffer } | null): void {
@@ -53,64 +54,69 @@ export function registerOverlayIpc(): void {
 }
 
 export async function selectRegion(): Promise<{ dataUrl: string; png: Buffer } | null> {
-  if (pending) return null;
-  const captures = await captureAllDisplays();
-  if (captures.length === 0) return null;
+  if (selecting || pending) return null;
+  selecting = true;
+  try {
+    const captures = await captureAllDisplays();
+    if (captures.length === 0) return null;
 
-  return new Promise((resolve) => {
-    const windows: BrowserWindow[] = [];
-    const map = new Map<number, DisplayCapture>();
-    const current: PendingSelection = { captures: map, windows, resolve, done: false };
-    pending = current;
+    return await new Promise((resolve) => {
+      const windows: BrowserWindow[] = [];
+      const map = new Map<number, DisplayCapture>();
+      const current: PendingSelection = { captures: map, windows, resolve, done: false };
+      pending = current;
 
-    for (const capture of captures) {
-      const win = new BrowserWindow({
-        x: capture.bounds.x,
-        y: capture.bounds.y,
-        width: capture.bounds.width,
-        height: capture.bounds.height,
-        show: false,
-        frame: false,
-        resizable: false,
-        movable: false,
-        minimizable: false,
-        maximizable: false,
-        fullscreenable: false,
-        skipTaskbar: true,
-        alwaysOnTop: true,
-        backgroundColor: '#000000',
-        webPreferences: {
-          preload: join(__dirname, '../preload/index.js'),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: false
+      for (const capture of captures) {
+        const win = new BrowserWindow({
+          x: capture.bounds.x,
+          y: capture.bounds.y,
+          width: capture.bounds.width,
+          height: capture.bounds.height,
+          show: false,
+          frame: false,
+          resizable: false,
+          movable: false,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          skipTaskbar: true,
+          alwaysOnTop: true,
+          backgroundColor: '#000000',
+          webPreferences: {
+            preload: join(__dirname, '../preload/index.js'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: false
+          }
+        });
+        win.setAlwaysOnTop(true, 'screen-saver');
+        map.set(win.webContents.id, capture);
+        windows.push(win);
+
+        win.once('ready-to-show', () => win.show());
+        win.on('closed', () => {
+          if (pending === current && !current.done) finish(null);
+        });
+
+        if (process.env.ELECTRON_RENDERER_URL) {
+          void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/overlay.html`);
+        } else {
+          void win.loadFile(join(__dirname, '../renderer/overlay.html'));
         }
-      });
-      win.setAlwaysOnTop(true, 'screen-saver');
-      map.set(win.webContents.id, capture);
-      windows.push(win);
-
-      win.once('ready-to-show', () => win.show());
-      win.on('closed', () => {
-        if (pending === current && !current.done) finish(null);
-      });
-
-      if (process.env.ELECTRON_RENDERER_URL) {
-        void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}/overlay.html`);
-      } else {
-        void win.loadFile(join(__dirname, '../renderer/overlay.html'));
       }
-    }
 
-    const cursor = screen.getCursorScreenPoint();
-    const focusIndex = captures.findIndex(
-      (capture) =>
-        cursor.x >= capture.bounds.x &&
-        cursor.x < capture.bounds.x + capture.bounds.width &&
-        cursor.y >= capture.bounds.y &&
-        cursor.y < capture.bounds.y + capture.bounds.height
-    );
-    const target = windows[focusIndex >= 0 ? focusIndex : 0];
-    target?.once('ready-to-show', () => target.focus());
-  });
+      const cursor = screen.getCursorScreenPoint();
+      const focusIndex = captures.findIndex(
+        (capture) =>
+          cursor.x >= capture.bounds.x &&
+          cursor.x < capture.bounds.x + capture.bounds.width &&
+          cursor.y >= capture.bounds.y &&
+          cursor.y < capture.bounds.y + capture.bounds.height
+      );
+      const target = windows[focusIndex >= 0 ? focusIndex : 0];
+      target?.once('ready-to-show', () => target.focus());
+    });
+  } finally {
+    selecting = false;
+  }
 }

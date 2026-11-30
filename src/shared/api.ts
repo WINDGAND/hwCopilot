@@ -13,4 +13,14 @@ export interface PreloadApi {
     cancel(): Promise<void>;
     onShow(callback: (init: InputInit) => void): () => void;
   };
+  panel: {
+    getState(): Promise<{ state: unknown; color: unknown }>;
+    onState(callback: (state: unknown) => void): () => void;
+    onColor(callback: (color: unknown) => void): () => void;
+    resize(height: number): void;
+    setInteractive(value: boolean): void;
+    copy(): void;
+    close(): void;
+    openMain(): void;
+  };
 }

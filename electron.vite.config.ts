@@ -29,7 +29,8 @@ export default defineConfig({
         input: {
           main: r('src/renderer/index.html'),
           overlay: r('src/renderer/overlay.html'),
-          input: r('src/renderer/input.html')
+          input: r('src/renderer/input.html'),
+          panel: r('src/renderer/panel.html')
         }
       }
     }

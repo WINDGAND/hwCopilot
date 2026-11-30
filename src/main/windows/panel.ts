@@ -1,0 +1,198 @@
+import { BrowserWindow, desktopCapturer, ipcMain, screen } from 'electron';
+import { join } from 'node:path';
+import type { AppState } from '../appState';
+import type { PanelState } from '../../shared/types';
+import { CH, type PanelColor } from '../../shared/ipc';
+import { decideTextColor, type ColorDecision } from '../color/contrast';
+import { mapRectToThumbnail, ringRects, statsFromBgra } from '../color/sampling';
+import { clampRect } from '../../shared/geometry';
+import { writeClipboard } from '../answer/clipboard';
+
+let panelWindow: BrowserWindow | null = null;
+let currentState: PanelState | null = null;
+let samplingTimer: NodeJS.Timeout | null = null;
+let lastDecision: ColorDecision | null = null;
+let lastColor: PanelColor | null = null;
+
+function panelWidth(state: AppState): number {
+  return state.config?.appearance.panelMaxWidth ?? 420;
+}
+
+function panelMargin(state: AppState): number {
+  return state.config?.appearance.panelMargin ?? 24;
+}
+
+function displayForCursor(): Electron.Display {
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+}
+
+function positionForHeight(state: AppState, height: number): { x: number; y: number; width: number } {
+  const display = displayForCursor();
+  const margin = panelMargin(state);
+  const width = panelWidth(state);
+  const x = display.workArea.x + display.workArea.width - width - margin;
+  const y = display.workArea.y + display.workArea.height - height - margin;
+  return { x, y, width };
+}
+
+function ensurePanelWindow(state: AppState): BrowserWindow {
+  if (panelWindow && !panelWindow.isDestroyed()) return panelWindow;
+
+  const height = 220;
+  const position = positionForHeight(state, height);
+  panelWindow = new BrowserWindow({
+    x: position.x,
+    y: position.y,
+    width: position.width,
+    height,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+  panelWindow.setAlwaysOnTop(true, 'screen-saver');
+  panelWindow.setIgnoreMouseEvents(true, { forward: true });
+  state.windows.panel = panelWindow;
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void panelWindow.loadURL(`${process.env.ELECTRON_RENDERER_URL}/panel.html`);
+  } else {
+    void panelWindow.loadFile(join(__dirname, '../renderer/panel.html'));
+  }
+
+  return panelWindow;
+}
+
+async function captureDisplayThumb(display: Electron.Display): Promise<Electron.NativeImage> {
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: {
+      width: Math.max(1, Math.ceil(display.size.width / 2)),
+      height: Math.max(1, Math.ceil(display.size.height / 2))
+    }
+  });
+  const source =
+    sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[0];
+  return source.thumbnail;
+}
+
+async function sampleAndSend(state: AppState, win: BrowserWindow, initial: boolean): Promise<void> {
+  const appearance = state.config?.appearance;
+  if (!appearance) return;
+
+  if (appearance.textColorMode !== 'auto') {
+    const payload: PanelColor = {
+      color: appearance.textColorMode,
+      strongOutline: false,
+      backdropOpacity: appearance.backdropOpacity
+    };
+    lastColor = payload;
+    win.webContents.send(CH.panelColor, payload);
+    return;
+  }
+
+  const display = screen.getDisplayMatching(win.getBounds());
+  const thumb = await captureDisplayThumb(display);
+  const size = thumb.getSize();
+  const rects = initial ? [win.getBounds()] : ringRects(win.getBounds(), 16);
+
+  let sum = 0;
+  let stdMax = 0;
+  let count = 0;
+  for (const rect of rects) {
+    const mapped = clampRect(mapRectToThumbnail(rect, display.bounds, size.width, size.height), size.width, size.height);
+    if (mapped.width < 1 || mapped.height < 1) continue;
+    const stats = statsFromBgra(thumb.crop(mapped).getBitmap());
+    sum += stats.luminance;
+    stdMax = Math.max(stdMax, stats.stdDev);
+    count += 1;
+  }
+  if (count === 0) return;
+
+  const decision = decideTextColor(sum / count, stdMax, lastDecision);
+  lastDecision = decision;
+  const payload: PanelColor = {
+    color: decision.color,
+    strongOutline: decision.strongOutline,
+    backdropOpacity: appearance.backdropOpacity
+  };
+  lastColor = payload;
+  win.webContents.send(CH.panelColor, payload);
+}
+
+function startSampling(state: AppState, win: BrowserWindow): void {
+  if (samplingTimer) clearInterval(samplingTimer);
+  samplingTimer = setInterval(() => {
+    if (!win.isDestroyed() && win.isVisible()) void sampleAndSend(state, win, false);
+  }, 2000);
+}
+
+export async function showPanelWindow(state: AppState, initial: PanelState): Promise<void> {
+  currentState = initial;
+  lastDecision = null;
+  const win = ensurePanelWindow(state);
+  const ready = !win.webContents.isLoadingMainFrame();
+  const present = async (): Promise<void> => {
+    await sampleAndSend(state, win, true);
+    win.webContents.send(CH.panelState, currentState);
+    win.showInactive();
+    startSampling(state, win);
+  };
+  if (ready) await present();
+  else win.once('ready-to-show', () => void present());
+}
+
+export function updatePanelState(state: AppState, next: PanelState): void {
+  currentState = next;
+  if (panelWindow && !panelWindow.isDestroyed()) {
+    panelWindow.webContents.send(CH.panelState, next);
+  }
+}
+
+export function hidePanelWindow(state: AppState): void {
+  if (samplingTimer) clearInterval(samplingTimer);
+  samplingTimer = null;
+  if (panelWindow && !panelWindow.isDestroyed()) panelWindow.hide();
+  void state;
+}
+
+export function registerPanelIpc(state: AppState): void {
+  ipcMain.handle(CH.panelGetState, () => ({ state: currentState, color: lastColor }));
+
+  ipcMain.on(CH.panelResize, (_event, height: number) => {
+    if (!panelWindow || panelWindow.isDestroyed()) return;
+    const display = screen.getDisplayMatching(panelWindow.getBounds());
+    const maxHeight = Math.floor(display.workArea.height * 0.6);
+    const nextHeight = Math.max(80, Math.min(Math.round(height), maxHeight));
+    const position = positionForHeight(state, nextHeight);
+    panelWindow.setBounds({ x: position.x, y: position.y, width: position.width, height: nextHeight });
+  });
+
+  ipcMain.on(CH.panelInteractive, (_event, interactive: boolean) => {
+    if (!panelWindow || panelWindow.isDestroyed()) return;
+    if (interactive) panelWindow.setIgnoreMouseEvents(false);
+    else panelWindow.setIgnoreMouseEvents(true, { forward: true });
+  });
+
+  ipcMain.on(CH.panelCopy, () => {
+    if (currentState?.answer) {
+      writeClipboard(currentState.answer);
+      currentState = { ...currentState, copied: true };
+      panelWindow?.webContents.send(CH.panelState, currentState);
+    }
+  });
+
+  ipcMain.on(CH.panelClose, () => hidePanelWindow(state));
+  ipcMain.on(CH.panelOpenMain, () => state.windows.main?.show());
+}

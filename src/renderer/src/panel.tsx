@@ -1,0 +1,105 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { PanelColor } from '../../shared/ipc';
+import type { PanelState } from '../../shared/types';
+import './panel.css';
+
+function PanelApp(): JSX.Element {
+  const [state, setState] = useState<PanelState | null>(null);
+  const [color, setColor] = useState<PanelColor>({
+    color: 'white',
+    strongOutline: false,
+    backdropOpacity: 0
+  });
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const offState = window.api.panel.onState((value) => setState(value as PanelState));
+    const offColor = window.api.panel.onColor((value) => setColor(value as PanelColor));
+    void window.api.panel.getState().then((snapshot) => {
+      if (snapshot.state) setState(snapshot.state as PanelState);
+      if (snapshot.color) setColor(snapshot.color as PanelColor);
+    });
+    return () => {
+      offState();
+      offColor();
+    };
+  }, []);
+
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      window.api.panel.resize(element.scrollHeight + 8);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onMove = (event: MouseEvent): void => {
+      const target = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
+      window.api.panel.setInteractive(Boolean(target?.closest('[data-interactive]')));
+    };
+    window.addEventListener('mousemove', onMove);
+    return () => window.removeEventListener('mousemove', onMove);
+  }, []);
+
+  if (!state) return <div ref={root} />;
+
+  const foreground = color.color === 'white' ? '#ffffff' : '#111111';
+  const outline =
+    color.color === 'white'
+      ? color.strongOutline
+        ? '0 0 1px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.85)'
+        : '0 1px 2px rgba(0,0,0,0.9)'
+      : color.strongOutline
+        ? '0 0 1px rgba(255,255,255,0.95), 0 0 3px rgba(255,255,255,0.85)'
+        : '0 1px 2px rgba(255,255,255,0.9)';
+  const scrim =
+    color.color === 'white'
+      ? `rgba(0, 0, 0, ${color.backdropOpacity})`
+      : `rgba(255, 255, 255, ${color.backdropOpacity})`;
+
+  return (
+    <div
+      ref={root}
+      className="panel"
+      style={{ color: foreground, textShadow: outline, background: scrim }}
+    >
+      <div className="controls" data-interactive>
+        <button data-interactive onClick={() => window.api.panel.copy()}>复制</button>
+        <button data-interactive onClick={() => window.api.panel.openMain()}>主窗</button>
+        <button data-interactive onClick={() => window.api.panel.close()}>×</button>
+      </div>
+
+      {state.answer ? <div className="answer">{state.answer}</div> : null}
+      {!state.answer && state.phase === 'streaming' ? <div className="status">识别、检索、生成中…</div> : null}
+      {state.analysis ? <div className="analysis">{state.analysis}</div> : null}
+
+      {state.citations.length > 0 ? (
+        <div className="citations">
+          {state.citations.map((citation, index) => (
+            <button
+              key={`${citation.fileName}-${index}`}
+              data-interactive
+              className={citation.valid ? 'citation' : 'citation invalid'}
+              onClick={() => window.api.panel.openMain()}
+            >
+              {citation.libraryName ? `${citation.libraryName}/` : ''}
+              {citation.fileName}
+              {citation.pages.length > 0 ? ` 第 ${citation.pages.join(', ')} 页` : ''}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {state.retrievalFailed ? <div className="status">检索失败，本回答未使用资料</div> : null}
+      {state.copied ? <div className="status">已复制</div> : null}
+      {state.phase === 'error' ? <div className="status error">{state.error ?? '生成失败'}</div> : null}
+      {state.phase === 'incomplete' ? <div className="status error">答案不完整，未写入剪贴板</div> : null}
+    </div>
+  );
+}
+
+createRoot(document.getElementById('root')!).render(<PanelApp />);

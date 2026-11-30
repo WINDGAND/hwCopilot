@@ -18,5 +18,23 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.on(CH.inputShow, listener);
       return () => ipcRenderer.off(CH.inputShow, listener);
     }
+  },
+  panel: {
+    getState: () => ipcRenderer.invoke(CH.panelGetState),
+    onState: (callback: (state: unknown) => void) => {
+      const listener = (_event: unknown, state: unknown): void => callback(state);
+      ipcRenderer.on(CH.panelState, listener);
+      return () => ipcRenderer.off(CH.panelState, listener);
+    },
+    onColor: (callback: (color: unknown) => void) => {
+      const listener = (_event: unknown, color: unknown): void => callback(color);
+      ipcRenderer.on(CH.panelColor, listener);
+      return () => ipcRenderer.off(CH.panelColor, listener);
+    },
+    resize: (height: number) => ipcRenderer.send(CH.panelResize, height),
+    setInteractive: (value: boolean) => ipcRenderer.send(CH.panelInteractive, value),
+    copy: () => ipcRenderer.send(CH.panelCopy),
+    close: () => ipcRenderer.send(CH.panelClose),
+    openMain: () => ipcRenderer.send(CH.panelOpenMain)
   }
 } satisfies PreloadApi);

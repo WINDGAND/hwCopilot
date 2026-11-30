@@ -8,6 +8,7 @@ import { createTray } from './tray';
 import { HotkeyManager } from './hotkeys';
 import { registerOverlayIpc, selectRegion } from './windows/overlay';
 import { hideInputWindow, registerInputIpc, showInputWindow } from './windows/input';
+import { hidePanelWindow, registerPanelIpc, showPanelWindow } from './windows/panel';
 import { CH } from '../shared/ipc';
 
 const state = createAppState();
@@ -66,6 +67,7 @@ if (!app.requestSingleInstanceLock()) {
     const configFile = userDataPath('config.json');
     const config = loadConfig(configFile);
     saveConfig(configFile, config);
+    state.config = config;
     const secrets = createSecretStore(userDataPath('secrets.bin'), safeStorage);
     void secrets;
 
@@ -77,12 +79,19 @@ if (!app.requestSingleInstanceLock()) {
 
     registerOverlayIpc();
     registerInputIpc(state);
+    registerPanelIpc(state);
     ipcMain.handle('app:ping', () => 'pong');
-    ipcMain.handle(CH.inputSend, (_event, text: string) => {
+    ipcMain.handle('input:send', (_event, text: string) => {
       const hasImage = Boolean(state.pendingImage);
-      state.pendingNote = text;
       hideInputWindow(state);
-      console.log('[input:send]', { text, hasImage });
+      void showPanelWindow(state, {
+        messageId: 'preview',
+        answer: 'B',
+        analysis: `预览：已收到${hasImage ? '截图' : '文字'}${text ? `，补充要求「${text}」` : ''}。接入问答后这里显示真实答案。`,
+        citations: [],
+        phase: 'ok',
+        copied: false
+      });
     });
 
     mainWindow = createMainWindow();

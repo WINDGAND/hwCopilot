@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; background: transparent; overflow: hidden; }
+.panel {
+  position: relative;
+  padding: 10px 12px 12px;
+  font: 15px/1.6 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  word-break: break-word;
+  overflow: hidden;
+}
+.controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.panel:hover .controls { opacity: 1; }
+.controls button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: 12px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  padding: 2px 4px;
+}
+.answer { font-size: 17px; font-weight: 600; white-space: pre-wrap; margin-bottom: 6px; }
+.analysis { font-size: 13px; opacity: 0.92; white-space: pre-wrap; }
+.citations { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.citation {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font: 12px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.citation.invalid { text-decoration: line-through; opacity: 0.5; }
+.status { font-size: 12px; opacity: 0.75; margin-top: 6px; }
+.status.error { opacity: 0.95; }

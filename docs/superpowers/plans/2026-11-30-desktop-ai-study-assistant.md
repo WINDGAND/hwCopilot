@@ -2232,7 +2232,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-const auth = { baseUrl, apiKey: 'test-key' };
+const auth = { get baseUrl() { return baseUrl; }, apiKey: 'test-key' };
 
 describe('streamChat', () => {
   it('yields deltas from sse', async () => {

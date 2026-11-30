@@ -9,7 +9,7 @@ export interface TrayActions {
 
 export function createTray(iconPath: string, actions: TrayActions): Tray {
   const tray = new Tray(nativeImage.createFromPath(iconPath));
-  tray.setToolTip('SearchEngine');
+  tray.setToolTip('hwCopilot');
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '新建聊天', click: actions.onNewChat },

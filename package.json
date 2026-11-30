@@ -1,5 +1,5 @@
 {
-  "name": "searchengine",
+  "name": "hwcopilot",
   "version": "0.1.0",
   "private": true,
   "main": "out/main/index.js",
@@ -41,5 +41,6 @@
     "typescript": "^5.6.3",
     "vite": "^5.4.10",
     "vitest": "^2.1.4"
-  }
+  },
+  "productName": "hwCopilot"
 }

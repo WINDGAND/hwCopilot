@@ -63,6 +63,15 @@ if (process.env.SE_USER_DATA_DIR) {
   // userData-relative paths (cache, logs, etc.) from it.
   mkdirSync(process.env.SE_USER_DATA_DIR, { recursive: true });
   app.setPath('userData', process.env.SE_USER_DATA_DIR);
+} else {
+  // The product is called hwCopilot, but its data has lived in this folder
+  // since the first release. Pinning the path keeps existing config, API key,
+  // libraries, history and screenshots working after the rename.
+  try {
+    app.setPath('userData', join(app.getPath('appData'), 'searchengine'));
+  } catch {
+    // Fall back to Electron's default if appData is unavailable.
+  }
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -92,7 +101,7 @@ function notifyMain(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.setAppUserModelId('com.local.searchengine');
+  app.setAppUserModelId('com.local.hwcopilot');
 
   const userDataPath = (...parts: string[]): string => join(app.getPath('userData'), ...parts);
 

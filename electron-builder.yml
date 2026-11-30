@@ -1,5 +1,5 @@
-appId: com.local.searchengine
-productName: SearchEngine
+appId: com.local.hwcopilot
+productName: hwCopilot
 directories:
   output: dist
   buildResources: build

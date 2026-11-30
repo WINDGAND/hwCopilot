@@ -5,8 +5,24 @@ import type { AppState } from '../appState';
 
 let inputWindow: BrowserWindow | null = null;
 
+const INPUT_WIDTH = 560;
+const INPUT_HEIGHT = 190;
+const INPUT_MARGIN = 24;
+
 function currentInit(state: AppState): InputInit {
   return { imageDataUrl: state.pendingImage?.dataUrl ?? null };
+}
+
+function inputPosition(): { x: number; y: number } {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  return {
+    x: display.workArea.x + display.workArea.width - INPUT_WIDTH - INPUT_MARGIN,
+    y: display.workArea.y + display.workArea.height - INPUT_HEIGHT - INPUT_MARGIN
+  };
+}
+
+function positionInputWindow(win: BrowserWindow): void {
+  win.setBounds({ ...inputPosition(), width: INPUT_WIDTH, height: INPUT_HEIGHT });
 }
 
 export function registerInputIpc(state: AppState): void {
@@ -16,17 +32,13 @@ export function registerInputIpc(state: AppState): void {
 
 export function showInputWindow(state: AppState): void {
   if (!inputWindow || inputWindow.isDestroyed()) {
-    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const width = 560;
-    const height = 190;
-    const x = display.workArea.x + display.workArea.width - width - 24;
-    const y = display.workArea.y + display.workArea.height - height - 24;
+    const { x, y } = inputPosition();
 
     inputWindow = new BrowserWindow({
       x,
       y,
-      width,
-      height,
+      width: INPUT_WIDTH,
+      height: INPUT_HEIGHT,
       show: false,
       frame: false,
       transparent: true,
@@ -60,6 +72,7 @@ export function showInputWindow(state: AppState): void {
   }
 
   state.windows.input = inputWindow;
+  positionInputWindow(inputWindow);
   inputWindow.webContents.send(CH.inputShow, currentInit(state));
   inputWindow.show();
   inputWindow.focus();

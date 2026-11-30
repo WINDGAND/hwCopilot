@@ -30,3 +30,20 @@ export function dipToPixel(rect: Rect, scaleFactor: number): Rect {
     height: Math.round(rect.height * scaleFactor)
   };
 }
+
+export function scaleRectToImage(
+  rect: Rect,
+  displayWidth: number,
+  displayHeight: number,
+  imageWidth: number,
+  imageHeight: number
+): Rect {
+  const sx = imageWidth / displayWidth;
+  const sy = imageHeight / displayHeight;
+  return {
+    x: Math.round(rect.x * sx),
+    y: Math.round(rect.y * sy),
+    width: Math.round(rect.width * sx),
+    height: Math.round(rect.height * sy)
+  };
+}

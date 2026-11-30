@@ -1,6 +1,6 @@
 import { desktopCapturer, screen } from 'electron';
 import type { Rect } from '../shared/types';
-import { clampRect, dipToPixel } from '../shared/geometry';
+import { clampRect, scaleRectToImage } from '../shared/geometry';
 
 export interface DisplayCapture {
   displayId: number;
@@ -46,8 +46,14 @@ export function cropCapture(
   rect: Rect
 ): { png: Buffer; dataUrl: string } {
   const clamped = clampRect(rect, capture.bounds.width, capture.bounds.height);
-  const pixel = dipToPixel(clamped, capture.scaleFactor);
   const size = capture.image.getSize();
+  const pixel = scaleRectToImage(
+    clamped,
+    capture.bounds.width,
+    capture.bounds.height,
+    size.width,
+    size.height
+  );
   const x = Math.max(0, Math.min(pixel.x, size.width - 1));
   const y = Math.max(0, Math.min(pixel.y, size.height - 1));
   const width = Math.max(1, Math.min(pixel.width, size.width - x));

@@ -6652,11 +6652,19 @@ let secrets: SecretStore | null = null;
         onProgress: (documentId, stage, done, total) =>
           state.windows.main?.webContents.send(CH.mainProgress, { documentId, stage, done, total }),
         onResult: (documentId, result) => {
-          if (state.db) persistIngestResult(state.db, documentId, result);
+          try {
+            if (state.db) persistIngestResult(state.db, documentId, result);
+          } catch (error) {
+            if (state.db) updateDocumentStatus(state.db, documentId, 'failed', String(error));
+          }
           state.windows.main?.webContents.send(CH.mainStateChanged);
         },
         onError: (documentId, message) => {
-          if (state.db) updateDocumentStatus(state.db, documentId, 'failed', message);
+          try {
+            if (state.db) updateDocumentStatus(state.db, documentId, 'failed', message);
+          } catch {
+            // Never throw from manager callbacks: a throw would stall the ingest queue.
+          }
           state.windows.main?.webContents.send(CH.mainStateChanged);
         }
       });

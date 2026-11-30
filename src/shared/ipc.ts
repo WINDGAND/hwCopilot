@@ -34,6 +34,7 @@ export const CH = {
   mainSaveConfig: 'main:save-config',
   mainSaveApiKey: 'main:save-api-key',
   mainTestConnection: 'main:test-connection',
+  mainProbeEmbedding: 'main:probe-embedding',
   mainCreateChat: 'main:create-chat',
   mainSelectChat: 'main:select-chat',
   mainGetMessages: 'main:get-messages',
@@ -85,6 +86,18 @@ export interface ImportResult {
 export interface ConnectionResult {
   ok: boolean;
   message: string;
+}
+
+export interface ProbeEmbeddingInput {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface ProbeEmbeddingResult {
+  ok: boolean;
+  message: string;
+  dimension?: number;
 }
 
 export interface SaveConfigResult {

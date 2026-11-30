@@ -1,46 +1,163 @@
-* { box-sizing: border-box; }
-html, body, #root { margin: 0; background: transparent; overflow: hidden; }
-.panel {
-  position: relative;
-  padding: 10px 12px 12px;
-  font: 15px/1.6 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-  word-break: break-word;
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  background: transparent;
   overflow: hidden;
 }
+
+.panel {
+  position: relative;
+  padding: 12px 14px;
+  color: inherit;
+  font-family: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, 'Segoe UI', sans-serif;
+  line-height: 1.6;
+  word-break: break-word;
+  overflow: hidden;
+  animation: panel-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
 .controls {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: 4px;
+  right: 4px;
   display: flex;
-  gap: 4px;
+  gap: 1px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  backdrop-filter: blur(6px);
   opacity: 0;
-  transition: opacity 0.15s ease;
-  background: rgba(0, 0, 0, 0.35);
-  padding: 2px 4px;
-  border-radius: 4px;
+  visibility: hidden;
+  transition:
+    opacity 0.15s ease,
+    visibility 0.15s ease;
 }
-.panel:hover .controls { opacity: 1; }
+
+.panel:hover .controls,
+.controls:focus-within {
+  opacity: 1;
+  visibility: visible;
+}
+
 .controls button {
-  border: none;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  font: 12px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-  padding: 2px 4px;
-}
-.answer { font-size: 17px; font-weight: 600; white-space: pre-wrap; margin-bottom: 6px; }
-.analysis { font-size: 13px; opacity: 0.92; white-space: pre-wrap; }
-.citations { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.citation {
-  border: 1px solid currentColor;
-  background: transparent;
-  color: inherit;
-  border-radius: 4px;
-  padding: 1px 6px;
-  font: 12px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-  cursor: pointer;
+  font-family: 'IBM Plex Mono', 'PingFang SC', 'Microsoft YaHei UI', monospace;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  line-height: 1.6;
   opacity: 0.85;
 }
-.citation.invalid { text-decoration: line-through; opacity: 0.5; }
-.status { font-size: 12px; opacity: 0.75; margin-top: 6px; }
-.status.error { opacity: 0.95; }
+
+.controls button:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  opacity: 1;
+}
+
+.answer {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  white-space: pre-wrap;
+}
+
+.analysis {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, currentColor 26%, transparent);
+  font-size: 12.5px;
+  line-height: 1.65;
+  opacity: 0.88;
+  white-space: pre-wrap;
+}
+
+.citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.citation {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-family: 'IBM Plex Mono', 'PingFang SC', 'Microsoft YaHei UI', monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  opacity: 0.85;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.citation:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  opacity: 1;
+}
+
+.citation.invalid {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-family: 'IBM Plex Mono', 'PingFang SC', 'Microsoft YaHei UI', monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  opacity: 0.72;
+}
+
+.status::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.65;
+}
+
+.status.error {
+  opacity: 0.95;
+}
+
+.status.error::before {
+  opacity: 1;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}

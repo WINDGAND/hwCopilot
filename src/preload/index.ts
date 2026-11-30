@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { PreloadApi } from '../shared/api';
-import { CH, type InputInit } from '../shared/ipc';
+import { CH, type InputInit, type ProbeEmbeddingInput } from '../shared/ipc';
 import type { Rect } from '../shared/types';
 
 contextBridge.exposeInMainWorld('api', {
@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('api', {
     saveConfig: (config: unknown) => ipcRenderer.invoke(CH.mainSaveConfig, config),
     saveApiKey: (key: string) => ipcRenderer.invoke(CH.mainSaveApiKey, key),
     testConnection: (role: string) => ipcRenderer.invoke(CH.mainTestConnection, role),
+    probeEmbedding: (input: ProbeEmbeddingInput) => ipcRenderer.invoke(CH.mainProbeEmbedding, input),
     createChat: (libraryIds: string[]) => ipcRenderer.invoke(CH.mainCreateChat, libraryIds),
     selectChat: (chatId: string) => ipcRenderer.invoke(CH.mainSelectChat, chatId),
     getMessages: (chatId: string) => ipcRenderer.invoke(CH.mainGetMessages, chatId),

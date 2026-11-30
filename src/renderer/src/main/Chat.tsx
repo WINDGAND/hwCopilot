@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { BootstrapState } from '../../../shared/ipc';
 import type { MessageRecord } from '../../../shared/types';
 
@@ -18,6 +18,8 @@ export function Chat({
   const [picking, setPicking] = useState(false);
   const [selected, setSelected] = useState<string[]>(boot.libraries[0] ? [boot.libraries[0].id] : []);
   const [error, setError] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
 
   const load = async (id: string): Promise<void> => {
     await window.api.main.selectChat(id);
@@ -36,6 +38,13 @@ export function Chat({
     return off;
   }, [chatId]);
 
+  useEffect(
+    () => () => {
+      if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    },
+    []
+  );
+
   const create = async (): Promise<void> => {
     setError('');
     try {
@@ -49,95 +58,162 @@ export function Chat({
     }
   };
 
+  const copy = async (id: string, text: string): Promise<void> => {
+    await window.api.main.copyText(text);
+    setCopiedId(id);
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopiedId(null), 1600);
+  };
+
+  const current = boot.chats.find((chat) => chat.id === chatId);
+  const title = current?.title ?? (current ? new Date(current.createdAt).toLocaleString() : '当前聊天');
+
   return (
     <div className="chat-page">
       <aside className="chat-list">
-        <button onClick={() => setPicking(true)}>新建聊天</button>
+        <div className="chat-list-head">
+          <span className="eyebrow">最近对话</span>
+          <button type="button" className="chat-new" onClick={() => setPicking(true)}>
+            <span className="plus">+</span>
+            新建
+          </button>
+        </div>
         {boot.chats.map((chat) => (
           <button
             key={chat.id}
+            type="button"
             className={`chat-item ${chatId === chat.id ? 'active' : ''}`}
             onClick={() => setChatId(chat.id)}
           >
             {chat.title ?? new Date(chat.createdAt).toLocaleString()}
           </button>
         ))}
-        {boot.chats.length === 0 ? <p className="muted">还没有聊天。</p> : null}
+        {boot.chats.length === 0 ? (
+          <p className="muted" style={{ padding: '4px 10px' }}>
+            还没有聊天。
+          </p>
+        ) : null}
       </aside>
 
       <section className="chat-detail">
-        {picking ? (
-          <div className="card">
-            <h2>新建聊天</h2>
-            <p className="muted">至少选择一个资料库，可多选。</p>
-            {boot.libraries.map((library) => (
-              <label key={library.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(library.id)}
-                  onChange={(event) =>
-                    setSelected((prev) =>
-                      event.target.checked ? [...prev, library.id] : prev.filter((id) => id !== library.id)
-                    )
-                  }
-                />
-                {library.name}
-              </label>
-            ))}
-            {boot.libraries.length === 0 ? <p className="error">还没有资料库，请先到资料库页创建并导入 PDF。</p> : null}
-            <div className="row">
-              <button disabled={selected.length === 0} onClick={() => void create()}>开始</button>
-              <button className="secondary" onClick={() => setPicking(false)}>取消</button>
-            </div>
-            {error ? <p className="error">{error}</p> : null}
-          </div>
-        ) : chatId ? (
-          <>
-            <header className="row space">
-              <h2>{boot.chats.find((chat) => chat.id === chatId)?.title ?? '当前聊天'}</h2>
-              <span className="muted">用 {boot.config.hotkeys.capture} 截图提问</span>
+        {chatId ? (
+          <div className="chat-inner">
+            <header className="chat-header">
+              <h2 className="chat-title">{title}</h2>
+              <span className="chat-hint">
+                <kbd>{boot.config.hotkeys.capture}</kbd>
+                截图提问
+              </span>
             </header>
-            <div className="messages">
-              {messages.map((message) =>
-                message.role === 'user' ? (
-                  <article key={message.id} className="message user">
-                    {message.imagePath ? <img className="message-image" src={imageUrl(message.imagePath)} alt="截图" /> : null}
-                    {message.text ? <p>{message.text}</p> : null}
-                  </article>
-                ) : (
-                  <article key={message.id} className="message assistant">
-                    <pre className="answer">{message.answer ?? '（无答案）'}</pre>
-                    {message.analysis ? <p className="analysis">{message.analysis}</p> : null}
-                    {message.citations && message.citations.length > 0 ? (
-                      <div className="citations">
-                        {message.citations
-                          .filter((citation) => citation.valid)
-                          .map((citation, index) => (
-                            <span key={index} className="citation">
-                              {citation.libraryName ? `${citation.libraryName}/` : ''}
-                              {citation.fileName} 第 {citation.pages.join(', ')} 页
-                            </span>
-                          ))}
+
+            {messages.length === 0 ? (
+              <div className="empty-state" style={{ minHeight: 360 }}>
+                <span className="eyebrow">Empty</span>
+                <h2 className="empty-title">这一段对话还没有消息。</h2>
+                <p className="empty-hint">
+                  按 <kbd>{boot.config.hotkeys.capture}</kbd> 框选屏幕上的题目，答案会先写进剪贴板。
+                </p>
+              </div>
+            ) : (
+              <div className="messages">
+                {messages.map((message) =>
+                  message.role === 'user' ? (
+                    <article key={message.id} className="message user">
+                      <span className="message-role">你</span>
+                      {message.imagePath ? <img className="message-image" src={imageUrl(message.imagePath)} alt="截图" /> : null}
+                      {message.text ? <p className="user-text">{message.text}</p> : null}
+                    </article>
+                  ) : (
+                    <article key={message.id} className="message assistant">
+                      <span className="message-role">回答</span>
+                      <pre className="answer">{message.answer ?? '（无答案）'}</pre>
+                      {message.analysis ? <p className="analysis">{message.analysis}</p> : null}
+                      {message.citations && message.citations.length > 0 ? (
+                        <div className="citations">
+                          {message.citations
+                            .filter((citation) => citation.valid)
+                            .map((citation, index) => (
+                              <span key={index} className="citation">
+                                {citation.libraryName ? `${citation.libraryName}/` : ''}
+                                {citation.fileName} 第 {citation.pages.join(', ')} 页
+                              </span>
+                            ))}
+                        </div>
+                      ) : null}
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => message.answer && void copy(message.id, message.answer)}
+                        >
+                          {copiedId === message.id ? '已复制' : '复制答案'}
+                        </button>
+                        <span className="muted">{message.status === 'ok' ? '' : message.status}</span>
                       </div>
-                    ) : null}
-                    <div className="row">
-                      <button
-                        className="link"
-                        onClick={() => message.answer && void window.api.main.copyText(message.answer)}
-                      >
-                        复制答案
-                      </button>
-                      <span className="muted">{message.status === 'ok' ? '' : message.status}</span>
-                    </div>
-                  </article>
-                )
-              )}
-              {messages.length === 0 ? <p className="muted">这个聊天还没有消息。</p> : null}
-            </div>
-          </>
+                    </article>
+                  )
+                )}
+              </div>
+            )}
+          </div>
         ) : (
-          <p className="muted">选择左侧聊天，或点击「新建聊天」。</p>
+          <div className="empty-state">
+            <span className="eyebrow">Ready</span>
+            <h2 className="empty-title">把问题框进来。</h2>
+            <p className="empty-hint">
+              先新建一段对话并挂载资料库，之后按 <kbd>{boot.config.hotkeys.capture}</kbd> 截取屏幕区域即可提问。
+            </p>
+            <div className="empty-keys">
+              <kbd>{boot.config.hotkeys.capture}</kbd>
+              <span>框选截图</span>
+              <kbd>{boot.config.hotkeys.input}</kbd>
+              <span>打开输入栏</span>
+            </div>
+          </div>
         )}
+
+        {picking ? (
+          <div
+            className="dialog-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setPicking(false);
+            }}
+          >
+            <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="new-chat-title">
+              <span className="eyebrow">New chat</span>
+              <h2 id="new-chat-title">新建聊天</h2>
+              <p className="muted">至少选择一个资料库，可多选。</p>
+              <div className="checks">
+                {boot.libraries.map((library) => (
+                  <label key={library.id} className="check">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(library.id)}
+                      onChange={(event) =>
+                        setSelected((prev) =>
+                          event.target.checked ? [...prev, library.id] : prev.filter((id) => id !== library.id)
+                        )
+                      }
+                    />
+                    {library.name}
+                  </label>
+                ))}
+                {boot.libraries.length === 0 ? (
+                  <p className="error">还没有资料库，请先到资料库页创建并导入 PDF。</p>
+                ) : null}
+              </div>
+              <div className="row">
+                <button type="button" disabled={selected.length === 0} onClick={() => void create()}>
+                  开始
+                </button>
+                <button type="button" className="secondary" onClick={() => setPicking(false)}>
+                  取消
+                </button>
+              </div>
+              {error ? <p className="error">{error}</p> : null}
+            </div>
+          </div>
+        ) : null}
       </section>
     </div>
   );

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { OverlayInit } from '../../shared/ipc';
 import { rectFromPoints, type Point } from '../../shared/geometry';
 import type { Rect } from '../../shared/types';
+import './fonts.css';
 import './overlay.css';
 
 function OverlayApp(): JSX.Element | null {
@@ -62,7 +63,15 @@ function OverlayApp(): JSX.Element | null {
         </div>
       )}
       <div className="hint">
-        {rect && rect.width >= 5 ? 'Enter 确认 · Esc 取消 · 重新拖拽可调整' : '拖拽框选题目 · Esc 取消'}
+        {rect && rect.width >= 5 ? (
+          <>
+            <kbd>Enter</kbd> 确认 <kbd>Esc</kbd> 取消 · 重新拖拽可调整
+          </>
+        ) : (
+          <>
+            拖拽框选题目 <kbd>Esc</kbd> 取消
+          </>
+        )}
       </div>
     </div>
   );

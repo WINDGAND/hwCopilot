@@ -3,7 +3,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import type { AppConfig, ModelConfig } from '../../shared/types';
-import type { BootstrapState, ConnectionResult, ImportResult, SaveConfigResult } from '../../shared/ipc';
+import type {
+  BootstrapState,
+  ConnectionResult,
+  ImportResult,
+  ProbeEmbeddingInput,
+  ProbeEmbeddingResult,
+  SaveConfigResult
+} from '../../shared/ipc';
 import { CH } from '../../shared/ipc';
 import type { AppState } from '../appState';
 import type { SecretStore } from '../secrets';
@@ -269,6 +276,25 @@ export function registerMainIpc(deps: MainIpcDeps): void {
           });
         }
         return { ok: true, message: '连接成功' };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    CH.mainProbeEmbedding,
+    async (_event, input: ProbeEmbeddingInput): Promise<ProbeEmbeddingResult> => {
+      const baseUrl = String(input?.baseUrl ?? '').trim();
+      const model = String(input?.model ?? '').trim();
+      if (!baseUrl || !model) return { ok: false, message: '请填写 Base URL 与 Embedding 模型' };
+      try {
+        const apiKey = String(input?.apiKey ?? '').trim() || deps.secrets.load();
+        if (!apiKey) return { ok: false, message: '请先填写 API Key' };
+        const vectors = await embedTexts({ baseUrl, apiKey, model, input: ['连接测试'] });
+        const dimension = vectors[0]?.length ?? 0;
+        if (!dimension) return { ok: false, message: '接口未返回向量' };
+        return { ok: true, message: `连接成功，向量维度 ${dimension}`, dimension };
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : String(error) };
       }

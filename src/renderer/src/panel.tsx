@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { PanelColor } from '../../shared/ipc';
 import type { PanelState } from '../../shared/types';
+import './fonts.css';
 import './panel.css';
 
 function PanelApp(): JSX.Element {
@@ -105,9 +106,15 @@ function PanelApp(): JSX.Element {
       style={{ color: foreground, textShadow: outline, background: scrim }}
     >
       <div className="controls" data-interactive>
-        <button data-interactive onClick={() => window.api.panel.copy()}>复制</button>
-        <button data-interactive onClick={() => window.api.panel.openMain()}>主窗</button>
-        <button data-interactive onClick={() => window.api.panel.close()}>×</button>
+        <button data-interactive onClick={() => window.api.panel.copy()}>
+          {state.copied ? '已复制' : '复制'}
+        </button>
+        <button data-interactive onClick={() => window.api.panel.openMain()}>
+          主窗
+        </button>
+        <button data-interactive aria-label="关闭" onClick={() => window.api.panel.close()}>
+          ×
+        </button>
       </div>
 
       {state.answer ? <div className="answer">{state.answer}</div> : null}
@@ -132,7 +139,7 @@ function PanelApp(): JSX.Element {
       ) : null}
 
       {state.retrievalFailed ? <div className="status">检索失败，本回答未使用资料</div> : null}
-      {state.copied ? <div className="status">已复制</div> : null}
+      {state.copied ? <div className="status">已复制到剪贴板</div> : null}
       {state.phase === 'error' ? <div className="status error">{state.error ?? '生成失败'}</div> : null}
       {state.phase === 'incomplete' ? <div className="status error">答案不完整，未写入剪贴板</div> : null}
     </div>

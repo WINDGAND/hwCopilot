@@ -8,6 +8,13 @@ const STATUS: Record<string, string> = {
   failed: '失败'
 };
 
+const STAGE: Record<string, string> = {
+  parse: '解析',
+  ocr: '识别',
+  chunk: '切分',
+  embed: '向量化'
+};
+
 export function Libraries({
   boot,
   refresh
@@ -26,7 +33,7 @@ export function Libraries({
     const off = window.api.main.onProgress((event: ProgressEvent) => {
       setProgress((prev) => ({
         ...prev,
-        [event.documentId]: `${event.stage} ${event.done}/${event.total}`
+        [event.documentId]: `${STAGE[event.stage] ?? event.stage} ${event.done}/${event.total}`
       }));
     });
     return off;
@@ -48,9 +55,16 @@ export function Libraries({
   return (
     <div className="libraries">
       <aside className="library-list">
+        <div className="list-head">
+          <span className="eyebrow">资料库</span>
+          <span className="count">{boot.libraries.length}</span>
+        </div>
+
         <div className="row">
           <input value={name} onChange={(event) => setName(event.target.value)} placeholder="新资料库名称" />
           <button
+            type="button"
+            className="secondary"
             disabled={!name.trim()}
             onClick={() =>
               void run(async () => {
@@ -77,38 +91,47 @@ export function Libraries({
                 }}
               >
                 <input value={editingName} onChange={(event) => setEditingName(event.target.value)} autoFocus />
-                <button type="submit">保存</button>
+                <div className="row small">
+                  <button type="submit">保存</button>
+                  <button type="button" className="link" onClick={() => setEditing(null)}>
+                    取消
+                  </button>
+                </div>
               </form>
             ) : (
-              <button className="library-name" onClick={() => setSelected(library.id)}>
+              <button type="button" className="library-name" onClick={() => setSelected(library.id)}>
                 {library.name}
                 <span className="muted">{(boot.documentsByLibrary[library.id] ?? []).length}/50</span>
               </button>
             )}
-            <div className="row small">
-              <button
-                className="link"
-                onClick={() => {
-                  setEditing(library.id);
-                  setEditingName(library.name);
-                }}
-              >
-                重命名
-              </button>
-              <button
-                className="link danger"
-                onClick={() => {
-                  if (window.confirm(`删除资料库「${library.name}」及其全部索引？`)) {
-                    void run(async () => {
-                      await window.api.main.deleteLibrary(library.id);
-                      if (selected === library.id) setSelected(null);
-                    });
-                  }
-                }}
-              >
-                删除
-              </button>
-            </div>
+            {editing === library.id ? null : (
+              <div className="row small">
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    setEditing(library.id);
+                    setEditingName(library.name);
+                  }}
+                >
+                  重命名
+                </button>
+                <button
+                  type="button"
+                  className="link danger"
+                  onClick={() => {
+                    if (window.confirm(`删除资料库「${library.name}」及其全部索引？`)) {
+                      void run(async () => {
+                        await window.api.main.deleteLibrary(library.id);
+                        if (selected === library.id) setSelected(null);
+                      });
+                    }
+                  }}
+                >
+                  删除
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </aside>
@@ -116,10 +139,15 @@ export function Libraries({
       <section className="library-detail">
         {current ? (
           <>
-            <header className="row space">
-              <h2>{current.name}</h2>
+            <header className="detail-head">
+              <div>
+                <span className="eyebrow">Library</span>
+                <h2 className="detail-title">{current.name}</h2>
+                <p className="muted detail-meta">{documents.length}/50 个文件</p>
+              </div>
               <div className="row">
                 <button
+                  type="button"
                   onClick={() =>
                     void run(async () => {
                       const result = await window.api.main.importFiles(current.id);
@@ -130,6 +158,7 @@ export function Libraries({
                   导入 PDF
                 </button>
                 <button
+                  type="button"
                   className="secondary"
                   onClick={() =>
                     void run(async () => {
@@ -158,11 +187,16 @@ export function Libraries({
                 {documents.map((document) => (
                   <tr key={document.id}>
                     <td title={document.error ?? ''}>{document.title}</td>
-                    <td>{STATUS[document.status] ?? document.status}</td>
+                    <td>
+                      <span className={`status status-${document.status}`}>
+                        {STATUS[document.status] ?? document.status}
+                      </span>
+                    </td>
                     <td>{progress[document.id] ?? document.error ?? ''}</td>
                     <td>
                       {document.status === 'failed' ? (
                         <button
+                          type="button"
                           className="link"
                           onClick={() => void run(() => window.api.main.retryDocument(document.id))}
                         >
@@ -174,14 +208,20 @@ export function Libraries({
                 ))}
                 {documents.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="muted">还没有文件，点击「导入 PDF」。</td>
+                    <td colSpan={4} className="muted">
+                      还没有文件，点击「导入 PDF」。
+                    </td>
                   </tr>
                 ) : null}
               </tbody>
             </table>
           </>
         ) : (
-          <p className="muted">先创建一个资料库。</p>
+          <div className="empty-state">
+            <span className="eyebrow">Library</span>
+            <h2 className="empty-title">先建一个资料库。</h2>
+            <p className="empty-hint">在左侧输入名称即可创建，随后导入 PDF 并等待索引完成。</p>
+          </div>
         )}
       </section>
     </div>

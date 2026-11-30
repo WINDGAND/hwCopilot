@@ -1,31 +1,80 @@
-* { box-sizing: border-box; }
-html, body, #root { margin: 0; height: 100%; overflow: hidden; }
-body { user-select: none; cursor: crosshair; }
-.overlay { position: relative; width: 100vw; height: 100vh; }
-.shot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: transparent;
+  cursor: crosshair;
+  user-select: none;
+  font-family: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, 'Segoe UI', sans-serif;
+}
+
+.overlay {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+}
+
+.shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .selection {
   position: absolute;
-  border: 1px solid #ffffff;
-  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+  border: 1.5px solid #c96442;
+  box-shadow:
+    0 0 0 1px rgba(250, 249, 245, 0.35),
+    0 0 0 9999px rgba(15, 15, 14, 0.52);
 }
+
 .size {
   position: absolute;
-  top: -24px;
+  top: -28px;
   left: 0;
-  padding: 2px 6px;
-  background: rgba(0, 0, 0, 0.7);
-  color: #ffffff;
-  font: 12px 'Segoe UI', sans-serif;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #141413;
+  color: #faf9f5;
+  font: 400 10px/1.4 'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace;
+  letter-spacing: 0.03em;
   white-space: nowrap;
 }
+
 .hint {
   position: absolute;
+  bottom: 26px;
   left: 50%;
-  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid rgba(250, 249, 245, 0.14);
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.82);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  color: #faf9f5;
+  font: 400 11.5px/1.5 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   transform: translateX(-50%);
-  padding: 6px 12px;
-  background: rgba(0, 0, 0, 0.6);
-  color: #ffffff;
-  border-radius: 6px;
-  font: 13px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  white-space: nowrap;
+}
+
+.hint kbd {
+  padding: 2px 6px;
+  border: 1px solid rgba(250, 249, 245, 0.2);
+  border-radius: 4px;
+  background: rgba(250, 249, 245, 0.08);
+  color: rgba(250, 249, 245, 0.82);
+  font: 400 9.5px/1 'IBM Plex Mono', monospace;
 }

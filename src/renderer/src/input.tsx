@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InputInit } from '../../shared/ipc';
+import './fonts.css';
 import './input.css';
 
 function InputApp(): JSX.Element {
@@ -61,7 +62,9 @@ function InputApp(): JSX.Element {
           }}
           placeholder="补充要求，回车发送"
         />
-        <div className="hint">Enter 发送 · Shift+Enter 换行 · Esc 取消</div>
+        <div className="hint">
+          <kbd>Enter</kbd> 发送 <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行 <kbd>Esc</kbd> 取消
+        </div>
       </div>
       <button className="send" onClick={send} disabled={!canSend}>发送</button>
     </div>

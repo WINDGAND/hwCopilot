@@ -80,9 +80,10 @@ if (!app.requestSingleInstanceLock()) {
 
   function createMainWindow(): BrowserWindow {
     const win = new BrowserWindow({
-      width: 1100,
-      height: 760,
+      width: 1120,
+      height: 780,
       show: false,
+      backgroundColor: '#faf9f5',
       webPreferences: {
         preload: join(__dirname, '../preload/index.js'),
         contextIsolation: true,

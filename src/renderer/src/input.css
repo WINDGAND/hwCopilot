@@ -1,48 +1,120 @@
-* { box-sizing: border-box; }
-html, body, #root { margin: 0; height: 100%; background: transparent; overflow: hidden; }
-body { -webkit-app-region: drag; }
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  -webkit-app-region: drag;
+}
+
 .input-bar {
   display: flex;
-  gap: 12px;
   align-items: stretch;
+  gap: 12px;
   height: 100%;
-  padding: 14px;
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 10px;
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-  font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  padding: 12px;
+  border: 1px solid rgba(250, 249, 245, 0.14);
+  border-radius: 14px;
+  background: rgba(20, 20, 19, 0.86);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px);
+  color: #faf9f5;
+  font-family: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, 'Segoe UI', sans-serif;
 }
+
 .thumb {
-  width: 96px;
+  width: 84px;
   height: 100%;
+  border-radius: 8px;
   object-fit: cover;
-  border-radius: 6px;
-  opacity: 0.9;
+  opacity: 0.92;
   -webkit-app-region: no-drag;
 }
-.field { flex: 1; display: flex; flex-direction: column; -webkit-app-region: no-drag; }
+
+.field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
 textarea {
   flex: 1;
-  resize: none;
+  min-height: 0;
   border: none;
   outline: none;
   background: transparent;
-  color: #ffffff;
-  font: 15px/1.5 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-  caret-color: #ffffff;
+  color: #faf9f5;
+  caret-color: #c96442;
+  font: 14.5px/1.5 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  resize: none;
 }
-textarea::placeholder { color: rgba(255, 255, 255, 0.65); }
-.hint { font-size: 11px; opacity: 0.7; margin-top: 4px; }
+
+textarea::placeholder {
+  color: rgba(250, 249, 245, 0.42);
+}
+
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  color: rgba(250, 249, 245, 0.45);
+  font: 400 10px/1.4 'IBM Plex Mono', 'PingFang SC', 'Microsoft YaHei UI', monospace;
+  letter-spacing: 0.02em;
+}
+
+.hint kbd {
+  padding: 2px 5px;
+  border: 1px solid rgba(250, 249, 245, 0.2);
+  border-bottom-width: 1px;
+  border-radius: 4px;
+  background: rgba(250, 249, 245, 0.08);
+  color: rgba(250, 249, 245, 0.72);
+  font: 400 9px/1 'IBM Plex Mono', monospace;
+}
+
 .send {
   -webkit-app-region: no-drag;
   align-self: flex-end;
-  padding: 6px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #faf9f5;
+  color: #141413;
   cursor: pointer;
-  font: 13px 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  font: 600 12.5px/1 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+
+.send:hover:not(:disabled) {
+  background: #ffffff;
+}
+
+.send:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.send:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .send {
+    transition: none;
+  }
 }

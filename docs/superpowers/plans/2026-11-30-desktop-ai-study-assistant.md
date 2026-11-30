@@ -2090,7 +2090,7 @@ export function decideTextColor(
 - [ ] **Step 8: 运行全部测试**
 
 Run: `npm test -- tests/unit/prompt.test.ts tests/unit/contrast.test.ts`
-Expected: `14 passed`。
+Expected: `15 passed`。
 
 - [ ] **Step 9: 提交（如允许）**
 

@@ -222,7 +222,13 @@ if (!app.requestSingleInstanceLock()) {
       state.ingestManager = manager;
       try {
         for (const document of listAllDocuments(state.db)) {
-          if (document.status === 'pending') {
+          // A single-instance app cannot have a live ingest from a previous
+          // run, so anything "processing" was interrupted and must resume.
+          const interrupted = document.status === 'processing';
+          // Retry documents that failed on the pdf.js utilityProcess detection
+          // bug; they were never actually parsed, so the fix heals them once.
+          const knownBug = document.status === 'failed' && document.error === 'document is not defined';
+          if (document.status === 'pending' || interrupted || knownBug) {
             // Mark as processing before enqueueing so the UI does not show 待处理 while they run.
             updateDocumentStatus(state.db, document.id, 'processing');
             manager.enqueue(document.id);

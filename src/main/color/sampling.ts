@@ -32,18 +32,22 @@ export function ringRects(panel: Rect, thickness = 16): Rect[] {
 }
 
 export function statsFromBgra(bitmap: Buffer): SamplingStats {
-  const values: number[] = [];
+  // One pass, no per-pixel array: this runs against a half-million-pixel
+  // thumbnail every couple of seconds while the panel is visible.
+  let count = 0;
   let sum = 0;
+  let sumSquared = 0;
   for (let index = 0; index + 3 < bitmap.length; index += 4) {
     const b = bitmap[index];
     const g = bitmap[index + 1];
     const r = bitmap[index + 2];
     const luminance = relativeLuminance({ r, g, b });
-    values.push(luminance);
     sum += luminance;
+    sumSquared += luminance * luminance;
+    count += 1;
   }
-  if (values.length === 0) return { luminance: 0.5, stdDev: 0 };
-  const mean = sum / values.length;
-  const variance = values.reduce((acc, value) => acc + (value - mean) ** 2, 0) / values.length;
+  if (count === 0) return { luminance: 0.5, stdDev: 0 };
+  const mean = sum / count;
+  const variance = Math.max(0, sumSquared / count - mean * mean);
   return { luminance: mean, stdDev: Math.sqrt(variance) };
 }

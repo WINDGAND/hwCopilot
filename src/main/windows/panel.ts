@@ -86,9 +86,11 @@ async function captureDisplayThumb(display: Electron.Display): Promise<Electron.
   try {
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
+      // A quarter-size thumbnail is plenty for luminance sampling and cuts
+      // the per-tick capture and pixel work by roughly 4x.
       thumbnailSize: {
-        width: Math.max(1, Math.ceil(display.size.width / 2)),
-        height: Math.max(1, Math.ceil(display.size.height / 2))
+        width: Math.max(1, Math.ceil(display.size.width / 4)),
+        height: Math.max(1, Math.ceil(display.size.height / 4))
       }
     });
     if (sources.length === 0) return null;

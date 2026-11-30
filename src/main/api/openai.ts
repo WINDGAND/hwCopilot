@@ -1,3 +1,4 @@
+import { net as electronNet } from 'electron';
 import type { ChatMessage, QuestionInfo, QuestionType } from '../../shared/types';
 import { buildQuestionMessages } from '../answer/prompt';
 
@@ -34,6 +35,30 @@ function requestSignal(options: ApiOptions, signal?: AbortSignal): AbortSignal {
 
 function headers(apiKey: string): Record<string, string> {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` };
+}
+
+/**
+ * Turn undici's opaque "fetch failed" into something actionable. A dead
+ * endpoint (proxy off, DNS blocked) is the most common failure on this app's
+ * target networks and previously surfaced as a bare TypeError.
+ */
+async function request(url: string, init: RequestInit): Promise<Response> {
+  try {
+    // Electron's net.fetch uses Chromium's network stack, so it honors the
+    // system proxy. Node's global fetch bypasses it, which breaks the API on
+    // machines that reach the provider through a local proxy. Tests run under
+    // ELECTRON_RUN_AS_NODE where the electron module has no net, so fall back.
+    const netFetch = (electronNet as unknown as { fetch?: typeof fetch } | undefined)?.fetch;
+    return netFetch ? await netFetch(url, init) : await fetch(url, init);
+  } catch (error) {
+    const name = error instanceof Error ? error.name : '';
+    if (name === 'AbortError' || name === 'TimeoutError') throw error;
+    const cause = error instanceof Error ? String((error as { cause?: unknown }).cause ?? '') : '';
+    throw new ApiError(
+      0,
+      `网络连接失败，请检查代理/VPN 或 Base URL${cause ? `（${cause}）` : ''}`
+    );
+  }
 }
 
 async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -79,7 +104,7 @@ async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string
 }
 
 export async function* streamChat(options: ChatOptions): AsyncGenerator<string> {
-  const response = await fetch(endpoint(options.baseUrl, '/chat/completions'), {
+  const response = await request(endpoint(options.baseUrl, '/chat/completions'), {
     method: 'POST',
     headers: headers(options.apiKey),
     signal: requestSignal(options, options.signal),
@@ -142,7 +167,7 @@ export async function* streamChatWithRetry(options: ChatOptions, retries = 1): A
 }
 
 export async function completeChat(options: ChatOptions): Promise<string> {
-  const response = await fetch(endpoint(options.baseUrl, '/chat/completions'), {
+  const response = await request(endpoint(options.baseUrl, '/chat/completions'), {
     method: 'POST',
     headers: headers(options.apiKey),
     signal: requestSignal(options, options.signal),
@@ -171,7 +196,7 @@ export async function completeChat(options: ChatOptions): Promise<string> {
 export async function embedTexts(
   options: ApiOptions & { model: string; input: string[]; signal?: AbortSignal }
 ): Promise<number[][]> {
-  const response = await fetch(endpoint(options.baseUrl, '/embeddings'), {
+  const response = await request(endpoint(options.baseUrl, '/embeddings'), {
     method: 'POST',
     headers: headers(options.apiKey),
     signal: requestSignal(options, options.signal),

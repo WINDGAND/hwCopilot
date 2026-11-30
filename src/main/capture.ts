@@ -39,7 +39,10 @@ export async function captureAllDisplays(): Promise<DisplayCapture[]> {
       },
       scaleFactor: display.scaleFactor,
       image: source.thumbnail,
-      dataUrl: source.thumbnail.toDataURL()
+      // JPEG for the overlay preview: encoding a full-resolution PNG for every
+      // display blocks the main process and ships tens of megabytes over IPC.
+      // The confirmed crop is still encoded as PNG from the native image.
+      dataUrl: `data:image/jpeg;base64,${source.thumbnail.toJPEG(90).toString('base64')}`
     });
   }
   return captures;

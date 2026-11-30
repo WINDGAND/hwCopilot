@@ -38,6 +38,7 @@ if (port) {
         vectors: result.vectors
       });
     } catch (error) {
+      console.error('ingest failed', error);
       port.postMessage({
         type: 'error',
         documentId: message.documentId,

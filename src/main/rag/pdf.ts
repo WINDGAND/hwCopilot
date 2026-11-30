@@ -62,6 +62,52 @@ function pdfResources(): PdfResources {
 
 let pdfjsPromise: Promise<PdfjsModule> | null = null;
 
+/**
+ * pdf.js decides at module-evaluation time whether it runs under Node by
+ * checking `process.type`. Electron's main process reports "browser", but an
+ * ingest utilityProcess reports "utility", which pdf.js treats as a web page
+ * and then touches `document` — throwing "document is not defined" before any
+ * page is parsed. Force the Node branch while the module evaluates, then put
+ * the original value back.
+ */
+async function importPdfjs(specifier: string): Promise<PdfjsModule> {
+  // Keep import() out of the bundler's CJS transform: Node supports dynamic
+  // import of ESM from CommonJS, which is how Electron's main/worker runs.
+  const dynamicImport = new Function('specifier', 'return import(specifier)') as (
+    value: string
+  ) => Promise<PdfjsModule>;
+
+  const originalType = process.type;
+  const forceNode = Boolean(process.versions.electron && originalType && originalType !== 'browser');
+  if (forceNode) {
+    try {
+      Object.defineProperty(process, 'type', { value: 'browser', configurable: true });
+    } catch {
+      // Leave it alone; pdf.js will surface its own environment error.
+    }
+  }
+  try {
+    try {
+      return await dynamicImport(specifier);
+    } catch (error) {
+      // Test runners evaluate modules in a VM context that has no dynamic
+      // import callback; their SSR transform can still resolve this fallback.
+      if (error instanceof Error && error.message.includes('dynamic import callback')) {
+        return (await import(specifier)) as PdfjsModule;
+      }
+      throw error;
+    }
+  } finally {
+    if (forceNode) {
+      try {
+        Object.defineProperty(process, 'type', { value: originalType, configurable: true });
+      } catch {
+        // The worker process does not rely on process.type after this point.
+      }
+    }
+  }
+}
+
 function loadPdfjs(): Promise<PdfjsModule> {
   if (!pdfjsPromise) {
     const specifier =
@@ -78,19 +124,7 @@ function loadPdfjs(): Promise<PdfjsModule> {
             )
           ).href
         : 'pdfjs-dist/legacy/build/pdf.mjs';
-    // Keep import() out of the bundler's CJS transform: Node supports dynamic
-    // import of ESM from CommonJS, which is how Electron's main/worker runs.
-    const dynamicImport = new Function('specifier', 'return import(specifier)') as (
-      value: string
-    ) => Promise<PdfjsModule>;
-    // Test runners evaluate modules in a VM context that has no dynamic
-    // import callback; their SSR transform can still resolve this fallback.
-    pdfjsPromise = dynamicImport(specifier).catch((error: unknown) => {
-      if (error instanceof Error && error.message.includes('dynamic import callback')) {
-        return import(specifier) as Promise<PdfjsModule>;
-      }
-      throw error;
-    });
+    pdfjsPromise = importPdfjs(specifier);
   }
   return pdfjsPromise;
 }

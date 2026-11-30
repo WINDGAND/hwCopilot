@@ -1,9 +1,11 @@
+import { setPriority, constants as osConstants } from 'node:os';
 import type { DocumentRecord, ModelConfig } from '../../shared/types';
 import { LIMITS } from '../../shared/constants';
 import type { IngestWorkerIn, IngestWorkerOut } from './ingestProtocol';
 import type { PipelineResult, ProgressStage } from './pipeline';
 
 export interface IngestChild {
+  pid?: number;
   postMessage(message: IngestWorkerIn): void;
   onMessage(listener: (message: IngestWorkerOut) => void): void;
   onExit(listener: (code: number) => void): void;
@@ -83,6 +85,14 @@ export class IngestManager {
     }
 
     const child = this.deps.spawn(this.deps.workerPath);
+    // PDF parsing is CPU-heavy; keep the UI responsive while it runs.
+    if (typeof child.pid === 'number') {
+      try {
+        setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // Not fatal: the worker still runs at default priority.
+      }
+    }
     let settled = false;
     let timer: NodeJS.Timeout | null = null;
 

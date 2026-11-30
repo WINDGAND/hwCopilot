@@ -5628,7 +5628,7 @@ export function statsFromBgra(bitmap: Buffer): SamplingStats {
 - [ ] **Step 4: 运行采样测试**
 
 Run: `npm test -- tests/unit/sampling.test.ts`
-Expected: `7 passed`。
+Expected: `6 passed`。
 
 - [ ] **Step 5: 扩展 IPC、preload 与 AppState**
 

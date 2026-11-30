@@ -1548,12 +1548,6 @@ export class AnswerStreamParser {
 
     const citationsStart = this.raw.indexOf(MARKERS.citations, answerEnd + MARKERS.analysis.length);
 
-    if (citationsStart !== -1 && !this.analysisEmitted) {
-      const analysis = this.raw.slice(answerEnd + MARKERS.analysis.length, citationsStart).trim();
-      this.analysisEmitted = true;
-      events.push({ type: 'analysisReady', analysis });
-    }
-
     if (final) {
       this.finished = true;
       if (!this.analysisEmitted) {
@@ -1753,7 +1747,7 @@ export function sourcesFromChunks(chunks: RetrievedChunk[]): CitationSource[] {
 - [ ] **Step 8: 运行全部测试**
 
 Run: `npm test -- tests/unit/parser.test.ts tests/unit/citations.test.ts`
-Expected: `15 passed`。
+Expected: `16 passed`。
 
 - [ ] **Step 9: 提交（如允许）**
 

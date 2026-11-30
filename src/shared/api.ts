@@ -23,4 +23,18 @@ export interface PreloadApi {
     close(): void;
     openMain(): void;
   };
+  main: {
+    bootstrap(): Promise<import('./ipc').BootstrapState>;
+    createLibrary(name: string): Promise<import('./types').LibraryRecord>;
+    renameLibrary(id: string, name: string): Promise<void>;
+    deleteLibrary(id: string): Promise<void>;
+    importFiles(libraryId: string): Promise<import('./ipc').ImportResult>;
+    retryDocument(id: string): Promise<void>;
+    reindexLibrary(id: string): Promise<void>;
+    saveConfig(config: import('./types').AppConfig): Promise<import('./ipc').SaveConfigResult>;
+    saveApiKey(key: string): Promise<void>;
+    testConnection(role: 'chat' | 'vision' | 'embedding'): Promise<import('./ipc').ConnectionResult>;
+    onStateChanged(callback: () => void): () => void;
+    onProgress(callback: (event: import('./ipc').ProgressEvent) => void): () => void;
+  };
 }

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, safeStorage, Tray } from 'electron';
 import { join } from 'node:path';
 import { loadConfig, saveConfig } from './config';
-import { createSecretStore } from './secrets';
+import { createSecretStore, type SecretStore } from './secrets';
 import { Db } from './db/database';
 import { createAppState } from './appState';
 import { createTray } from './tray';
@@ -9,12 +9,29 @@ import { HotkeyManager } from './hotkeys';
 import { registerOverlayIpc, selectRegion } from './windows/overlay';
 import { hideInputWindow, registerInputIpc, showInputWindow } from './windows/input';
 import { hidePanelWindow, registerPanelIpc, showPanelWindow } from './windows/panel';
+import { IngestManager } from './rag/ingestManager';
+import { spawnIngestWorker } from './rag/utilitySpawn';
+import { persistIngestResult } from './rag/persist';
+import {
+  getDocument,
+  listAllDocuments,
+  resetProcessingToPending,
+  updateDocumentStatus
+} from './db/catalog';
+import { registerMainIpc } from './ipc/mainHandlers';
 import { CH } from '../shared/ipc';
+import type { AppConfig } from '../shared/types';
 
 const state = createAppState();
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let secrets: SecretStore | null = null;
 let quitting = false;
+
+function notifyMain(): void {
+  const win = state.windows.main;
+  if (win && !win.isDestroyed()) win.webContents.send(CH.mainStateChanged);
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -68,13 +85,60 @@ if (!app.requestSingleInstanceLock()) {
     const config = loadConfig(configFile);
     saveConfig(configFile, config);
     state.config = config;
-    const secrets = createSecretStore(userDataPath('secrets.bin'), safeStorage);
-    void secrets;
+    secrets = createSecretStore(userDataPath('secrets.bin'), safeStorage);
 
     try {
       state.db = new Db(userDataPath('data.db'), config.models.embeddingDim);
     } catch (error) {
       dialog.showErrorBox('数据库初始化失败', error instanceof Error ? error.message : String(error));
+    }
+
+    if (state.db) {
+      resetProcessingToPending(state.db);
+      const manager = new IngestManager({
+        workerPath: join(__dirname, 'ingestWorker.js'),
+        spawn: spawnIngestWorker,
+        getDocument: (id) => (state.db ? getDocument(state.db, id) : null),
+        getModels: () =>
+          state.config?.models ?? {
+            baseUrl: '',
+            chatModel: '',
+            visionModel: '',
+            embeddingModel: '',
+            embeddingDim: 1024
+          },
+        getApiKey: () => secrets?.load() ?? '',
+        onProgress: (documentId, stage, done, total) => {
+          const win = state.windows.main;
+          if (win && !win.isDestroyed()) {
+            win.webContents.send(CH.mainProgress, { documentId, stage, done, total });
+          }
+        },
+        onResult: (documentId, result) => {
+          try {
+            if (state.db) persistIngestResult(state.db, documentId, result);
+          } catch (error) {
+            try {
+              if (state.db) updateDocumentStatus(state.db, documentId, 'failed', String(error));
+            } catch {
+              // Never throw from manager callbacks: a throw would stall the ingest queue.
+            }
+          }
+          notifyMain();
+        },
+        onError: (documentId, message) => {
+          try {
+            if (state.db) updateDocumentStatus(state.db, documentId, 'failed', message);
+          } catch {
+            // Never throw from manager callbacks: a throw would stall the ingest queue.
+          }
+          notifyMain();
+        }
+      });
+      state.ingestManager = manager;
+      for (const document of listAllDocuments(state.db)) {
+        if (document.status === 'pending') manager.enqueue(document.id);
+      }
     }
 
     registerOverlayIpc();
@@ -98,9 +162,30 @@ if (!app.requestSingleInstanceLock()) {
     state.windows.main = mainWindow;
 
     const hotkeys = new HotkeyManager({
-      register: (accelerator, callback) => globalShortcut.register(accelerator, callback),
+      register: (accelerator, callback) => {
+        try {
+          return globalShortcut.register(accelerator, callback);
+        } catch {
+          return false;
+        }
+      },
       unregisterAll: () => globalShortcut.unregisterAll()
     });
+    const applyHotkeys = (next: AppConfig): { failed: string[] } =>
+      hotkeys.apply(next.hotkeys, {
+        capture: () => void startCapture(),
+        input: () => showInputWindow(state)
+      });
+
+    registerMainIpc({
+      state,
+      secrets: secrets as SecretStore,
+      configFile,
+      dataRoot: app.getPath('userData'),
+      applyHotkeys,
+      notify: notifyMain
+    });
+
     hotkeys.apply(config.hotkeys, {
       capture: () => void startCapture(),
       input: () => showInputWindow(state)

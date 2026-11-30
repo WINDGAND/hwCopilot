@@ -1,3 +1,11 @@
+import type {
+  AppConfig,
+  ChatRecord,
+  DocumentRecord,
+  LibraryRecord,
+  MessageRecord
+} from './types';
+
 export const CH = {
   overlayInit: 'overlay:get-init',
   overlayConfirm: 'overlay:confirm',
@@ -13,7 +21,19 @@ export const CH = {
   panelInteractive: 'panel:interactive',
   panelCopy: 'panel:copy',
   panelClose: 'panel:close',
-  panelOpenMain: 'panel:open-main'
+  panelOpenMain: 'panel:open-main',
+  mainBootstrap: 'main:bootstrap',
+  mainStateChanged: 'main:state-changed',
+  mainProgress: 'main:progress',
+  mainCreateLibrary: 'main:create-library',
+  mainRenameLibrary: 'main:rename-library',
+  mainDeleteLibrary: 'main:delete-library',
+  mainImportFiles: 'main:import-files',
+  mainRetryDocument: 'main:retry-document',
+  mainReindexLibrary: 'main:reindex-library',
+  mainSaveConfig: 'main:save-config',
+  mainSaveApiKey: 'main:save-api-key',
+  mainTestConnection: 'main:test-connection'
 } as const;
 
 export interface PanelColor {
@@ -32,4 +52,40 @@ export interface OverlayInit {
 
 export interface InputInit {
   imageDataUrl: string | null;
+}
+
+export interface BootstrapState {
+  config: AppConfig;
+  hasApiKey: boolean;
+  libraries: LibraryRecord[];
+  documentsByLibrary: Record<string, DocumentRecord[]>;
+  chats: ChatRecord[];
+  activeChatId: string | null;
+}
+
+export interface ProgressEvent {
+  documentId: string;
+  stage: string;
+  done: number;
+  total: number;
+}
+
+export interface ImportResult {
+  imported: number;
+  skipped: number;
+  failed: number;
+}
+
+export interface ConnectionResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface SaveConfigResult {
+  failedHotkeys: string[];
+  reindexed: boolean;
+}
+
+export interface SearchResult {
+  messages: MessageRecord[];
 }

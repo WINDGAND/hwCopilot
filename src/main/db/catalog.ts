@@ -200,6 +200,33 @@ export interface SourceChunk {
   text: string;
 }
 
+export function getDocument(db: Db, id: string): DocumentRecord | null {
+  const row = db.raw.prepare('SELECT * FROM documents WHERE id = ?').get(id) as DocumentRow | undefined;
+  return row ? toDocument(row) : null;
+}
+
+export function listAllDocuments(db: Db): DocumentRecord[] {
+  const rows = db.raw.prepare('SELECT * FROM documents ORDER BY created_at ASC').all() as DocumentRow[];
+  return rows.map(toDocument);
+}
+
+export function resetLibraryIndex(db: Db, libraryId: string): void {
+  const tx = db.raw.transaction(() => {
+    db.raw
+      .prepare(
+        'DELETE FROM vec_chunks WHERE rowid IN (SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.library_id = ?)'
+      )
+      .run(libraryId);
+    db.raw
+      .prepare('DELETE FROM chunks WHERE document_id IN (SELECT id FROM documents WHERE library_id = ?)')
+      .run(libraryId);
+    db.raw
+      .prepare("UPDATE documents SET status = 'pending', error = NULL WHERE library_id = ?")
+      .run(libraryId);
+  });
+  tx();
+}
+
 export function getChunksWithSource(db: Db, chunkIds: number[]): SourceChunk[] {
   if (chunkIds.length === 0) return [];
   const placeholders = chunkIds.map(() => '?').join(', ');

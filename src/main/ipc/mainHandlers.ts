@@ -1,0 +1,217 @@
+import { dialog, ipcMain } from 'electron';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import type { AppConfig, ModelConfig } from '../../shared/types';
+import type { BootstrapState, ConnectionResult, ImportResult, SaveConfigResult } from '../../shared/ipc';
+import { CH } from '../../shared/ipc';
+import type { AppState } from '../appState';
+import type { SecretStore } from '../secrets';
+import { loadConfig, saveConfig } from '../config';
+import {
+  countDocuments,
+  createDocument,
+  createLibrary,
+  deleteLibrary,
+  findDocumentByHash,
+  listAllDocuments,
+  listDocuments,
+  listLibraries,
+  renameLibrary,
+  resetLibraryIndex,
+  updateDocumentStatus
+} from '../db/catalog';
+import { listChats } from '../db/chats';
+import { recreateVectorTable } from '../db/database';
+import { LIMITS } from '../../shared/constants';
+import { completeChat, embedTexts, extractQuestion } from '../api/openai';
+
+const PIXEL_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+export interface MainIpcDeps {
+  state: AppState;
+  secrets: SecretStore;
+  configFile: string;
+  dataRoot: string;
+  applyHotkeys: (config: AppConfig) => { failed: string[] };
+  notify: () => void;
+}
+
+function requireDb(deps: MainIpcDeps) {
+  if (!deps.state.db) throw new Error('database is not available');
+  return deps.state.db;
+}
+
+function bootstrap(deps: MainIpcDeps): BootstrapState {
+  const db = requireDb(deps);
+  const libraries = listLibraries(db);
+  const documentsByLibrary: Record<string, ReturnType<typeof listDocuments>> = {};
+  for (const library of libraries) documentsByLibrary[library.id] = listDocuments(db, library.id);
+  return {
+    config: deps.state.config ?? loadConfig(deps.configFile),
+    hasApiKey: Boolean(deps.secrets.load()),
+    libraries,
+    documentsByLibrary,
+    chats: listChats(db),
+    activeChatId: deps.state.activeChatId
+  };
+}
+
+function validateModels(models: ModelConfig): void {
+  if (!models.baseUrl.trim()) throw new Error('baseUrl 不能为空');
+  if (!Number.isInteger(models.embeddingDim) || models.embeddingDim < 32 || models.embeddingDim > 8192) {
+    throw new Error('embedding 维度必须是 32–8192 的整数');
+  }
+}
+
+export function registerMainIpc(deps: MainIpcDeps): void {
+  ipcMain.handle(CH.mainBootstrap, () => bootstrap(deps));
+
+  ipcMain.handle(CH.mainCreateLibrary, (_event, name: string) => {
+    const trimmed = String(name ?? '').trim();
+    if (!trimmed) throw new Error('资料库名称不能为空');
+    const library = createLibrary(requireDb(deps), trimmed);
+    deps.notify();
+    return library;
+  });
+
+  ipcMain.handle(CH.mainRenameLibrary, (_event, payload: { id: string; name: string }) => {
+    const trimmed = String(payload.name ?? '').trim();
+    if (!trimmed) throw new Error('资料库名称不能为空');
+    renameLibrary(requireDb(deps), payload.id, trimmed);
+    deps.notify();
+  });
+
+  ipcMain.handle(CH.mainDeleteLibrary, (_event, id: string) => {
+    deleteLibrary(requireDb(deps), id);
+    deps.notify();
+  });
+
+  ipcMain.handle(CH.mainImportFiles, async (_event, libraryId: string): Promise<ImportResult> => {
+    const db = requireDb(deps);
+    const picked = await dialog.showOpenDialog({
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    });
+    if (picked.canceled) return { imported: 0, skipped: 0, failed: 0 };
+
+    let imported = 0;
+    let skipped = 0;
+    let failed = 0;
+
+    for (const sourcePath of picked.filePaths) {
+      try {
+        if (!sourcePath.toLowerCase().endsWith('.pdf')) {
+          skipped += 1;
+          continue;
+        }
+        if (countDocuments(db, libraryId) >= LIMITS.FILES_PER_LIBRARY) {
+          skipped += 1;
+          continue;
+        }
+        const buffer = readFileSync(sourcePath);
+        const sha256 = createHash('sha256').update(buffer).digest('hex');
+        if (findDocumentByHash(db, libraryId, sha256)) {
+          skipped += 1;
+          continue;
+        }
+        const directory = join(deps.dataRoot, 'libraries', libraryId);
+        mkdirSync(directory, { recursive: true });
+        const filePath = join(directory, `${randomUUID()}.pdf`);
+        writeFileSync(filePath, buffer);
+
+        const document = createDocument(db, {
+          libraryId,
+          title: basename(sourcePath),
+          filePath,
+          sha256,
+          pageCount: null
+        });
+        updateDocumentStatus(db, document.id, 'processing');
+        deps.state.ingestManager?.enqueue(document.id);
+        imported += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    deps.notify();
+    return { imported, skipped, failed };
+  });
+
+  ipcMain.handle(CH.mainRetryDocument, (_event, id: string) => {
+    const db = requireDb(deps);
+    updateDocumentStatus(db, id, 'processing');
+    deps.state.ingestManager?.enqueue(id);
+    deps.notify();
+  });
+
+  ipcMain.handle(CH.mainReindexLibrary, (_event, id: string) => {
+    const db = requireDb(deps);
+    resetLibraryIndex(db, id);
+    for (const document of listAllDocuments(db).filter((doc) => doc.libraryId === id)) {
+      updateDocumentStatus(db, document.id, 'processing');
+      deps.state.ingestManager?.enqueue(document.id);
+    }
+    deps.notify();
+  });
+
+  ipcMain.handle(CH.mainSaveConfig, (_event, config: AppConfig): SaveConfigResult => {
+    validateModels(config.models);
+    const previousDim = deps.state.config?.models.embeddingDim;
+    saveConfig(deps.configFile, config);
+    deps.state.config = config;
+    const hotkeys = deps.applyHotkeys(config);
+
+    let reindexed = false;
+    if (deps.state.db && previousDim && previousDim !== config.models.embeddingDim) {
+      recreateVectorTable(deps.state.db, config.models.embeddingDim);
+      for (const document of listAllDocuments(deps.state.db)) {
+        deps.state.ingestManager?.enqueue(document.id);
+      }
+      reindexed = true;
+    }
+
+    deps.notify();
+    return { failedHotkeys: hotkeys.failed, reindexed };
+  });
+
+  ipcMain.handle(CH.mainSaveApiKey, (_event, key: string) => {
+    const trimmed = String(key ?? '').trim();
+    if (!trimmed) throw new Error('API Key 不能为空');
+    deps.secrets.save(trimmed);
+    deps.notify();
+  });
+
+  ipcMain.handle(
+    CH.mainTestConnection,
+    async (_event, role: 'chat' | 'vision' | 'embedding'): Promise<ConnectionResult> => {
+      const config = deps.state.config;
+      const apiKey = deps.secrets.load();
+      if (!config) return { ok: false, message: '配置未加载' };
+      if (!apiKey) return { ok: false, message: '请先保存 API Key' };
+      const base = { baseUrl: config.models.baseUrl, apiKey };
+      try {
+        if (role === 'chat') {
+          await completeChat({
+            ...base,
+            model: config.models.chatModel,
+            messages: [{ role: 'user', content: '只回复 ok' }]
+          });
+        } else if (role === 'embedding') {
+          await embedTexts({ ...base, model: config.models.embeddingModel, input: ['ping'] });
+        } else {
+          await extractQuestion({
+            ...base,
+            model: config.models.visionModel,
+            imageDataUrl: PIXEL_PNG
+          });
+        }
+        return { ok: true, message: '连接成功' };
+      } catch (error) {
+        return { ok: false, message: error instanceof Error ? error.message : String(error) };
+      }
+    }
+  );
+}

@@ -36,5 +36,28 @@ contextBridge.exposeInMainWorld('api', {
     copy: () => ipcRenderer.send(CH.panelCopy),
     close: () => ipcRenderer.send(CH.panelClose),
     openMain: () => ipcRenderer.send(CH.panelOpenMain)
+  },
+  main: {
+    bootstrap: () => ipcRenderer.invoke(CH.mainBootstrap),
+    createLibrary: (name: string) => ipcRenderer.invoke(CH.mainCreateLibrary, name),
+    renameLibrary: (id: string, name: string) => ipcRenderer.invoke(CH.mainRenameLibrary, { id, name }),
+    deleteLibrary: (id: string) => ipcRenderer.invoke(CH.mainDeleteLibrary, id),
+    importFiles: (libraryId: string) => ipcRenderer.invoke(CH.mainImportFiles, libraryId),
+    retryDocument: (id: string) => ipcRenderer.invoke(CH.mainRetryDocument, id),
+    reindexLibrary: (id: string) => ipcRenderer.invoke(CH.mainReindexLibrary, id),
+    saveConfig: (config: unknown) => ipcRenderer.invoke(CH.mainSaveConfig, config),
+    saveApiKey: (key: string) => ipcRenderer.invoke(CH.mainSaveApiKey, key),
+    testConnection: (role: string) => ipcRenderer.invoke(CH.mainTestConnection, role),
+    onStateChanged: (callback: () => void) => {
+      const listener = (): void => callback();
+      ipcRenderer.on(CH.mainStateChanged, listener);
+      return () => ipcRenderer.off(CH.mainStateChanged, listener);
+    },
+    onProgress: (callback: (event: { documentId: string; stage: string; done: number; total: number }) => void) => {
+      const listener = (_event: unknown, payload: { documentId: string; stage: string; done: number; total: number }): void =>
+        callback(payload);
+      ipcRenderer.on(CH.mainProgress, listener);
+      return () => ipcRenderer.off(CH.mainProgress, listener);
+    }
   }
 } satisfies PreloadApi);

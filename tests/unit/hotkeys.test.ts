@@ -11,12 +11,13 @@ function registrar(results: Record<string, boolean> = {}): HotkeyRegistrar & {
 }
 
 describe('HotkeyManager', () => {
-  it('registers both hotkeys', () => {
+  it('registers the configured hotkeys', () => {
     const reg = registrar();
     const manager = new HotkeyManager(reg);
-    const result = manager.apply({ capture: 'Alt+Q', input: 'Alt+E' }, {
+    const result = manager.apply({ capture: 'Alt+Q', input: 'Alt+E', panel: 'Alt+X' }, {
       capture: () => undefined,
-      input: () => undefined
+      input: () => undefined,
+      panel: () => undefined
     });
     expect(result.failed).toEqual([]);
     expect(reg.unregisterAll).toHaveBeenCalledTimes(1);
@@ -25,9 +26,10 @@ describe('HotkeyManager', () => {
   it('reports accelerators rejected by the system', () => {
     const reg = registrar({ 'Alt+Q': false });
     const manager = new HotkeyManager(reg);
-    const result = manager.apply({ capture: 'Alt+Q', input: 'Alt+E' }, {
+    const result = manager.apply({ capture: 'Alt+Q', input: 'Alt+E', panel: 'Alt+X' }, {
       capture: () => undefined,
-      input: () => undefined
+      input: () => undefined,
+      panel: () => undefined
     });
     expect(result.failed).toEqual(['Alt+Q']);
   });
@@ -36,10 +38,11 @@ describe('HotkeyManager', () => {
     const reg = registrar();
     const manager = new HotkeyManager(reg);
     const register = vi.spyOn(reg, 'register');
-    manager.apply({ capture: '', input: 'Alt+E' }, {
+    manager.apply({ capture: '', input: 'Alt+E', panel: 'Alt+X' }, {
       capture: () => undefined,
-      input: () => undefined
+      input: () => undefined,
+      panel: () => undefined
     });
-    expect(register).toHaveBeenCalledTimes(1);
+    expect(register).toHaveBeenCalledTimes(2);
   });
 });

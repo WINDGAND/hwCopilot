@@ -1,5 +1,7 @@
 export type QuestionType = 'mcq' | 'fill' | 'short' | 'calc' | 'proof' | 'judge' | 'other';
 export type TextColor = 'white' | 'black';
+export type AnswerDetail = 'concise' | 'standard' | 'detailed';
+export type ReasoningEffort = 'default' | 'none' | 'low' | 'medium' | 'high';
 export type DocumentStatus = 'pending' | 'processing' | 'ready' | 'failed';
 export type MessageStatus = 'ok' | 'incomplete' | 'error';
 
@@ -14,19 +16,32 @@ export interface ModelConfig {
   embeddingDim: number;
 }
 
+export interface GenerationConfig {
+  answerDetail: AnswerDetail;
+  reasoningEffort: ReasoningEffort;
+  /** JSON object merged into the chat/completions request body, verbatim. */
+  extraParams: string;
+}
+
 export interface AppearanceConfig {
   backdropOpacity: number;
   textColorMode: 'auto' | 'white' | 'black';
   panelAutoHideMs: number | null;
   panelMargin: number;
   panelMaxWidth: number;
-  orbPosition?: { x: number; y: number };
+  inputWidth: number;
+  inputHeight: number;
+  /** Top-left of the answer card the user dragged to; absent = bottom-right default. */
+  panelPosition?: { x: number; y: number };
+  /** Size the user dragged the answer card to; absent = fit the content. */
+  panelSize?: { width: number; height: number };
 }
 
-export interface HotkeyConfig { capture: string; input: string }
+export interface HotkeyConfig { capture: string; input: string; panel: string }
 
 export interface AppConfig {
   models: ModelConfig;
+  generation: GenerationConfig;
   appearance: AppearanceConfig;
   hotkeys: HotkeyConfig;
 }
@@ -106,6 +121,8 @@ export interface AnswerResult {
 
 export interface PanelState {
   messageId: string;
+  /** The model is reasoning and has not produced visible text yet. */
+  thinking?: boolean;
   answer: string;
   analysis: string;
   citations: Citation[];

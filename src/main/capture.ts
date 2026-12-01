@@ -1,51 +1,51 @@
-import { desktopCapturer, screen } from 'electron';
+import { desktopCapturer } from 'electron';
 import type { Rect } from '../shared/types';
 import { clampRect, scaleRectToImage } from '../shared/geometry';
+import { matchScreenSource } from './captureMatch';
 
 export interface DisplayCapture {
   displayId: number;
   bounds: Rect;
   scaleFactor: number;
   image: Electron.NativeImage;
-  dataUrl: string;
 }
 
-export async function captureAllDisplays(): Promise<DisplayCapture[]> {
-  const displays = screen.getAllDisplays();
-  if (displays.length === 0) return [];
-
-  const maxWidth = Math.max(...displays.map((display) => Math.ceil(display.size.width * display.scaleFactor)));
-  const maxHeight = Math.max(...displays.map((display) => Math.ceil(display.size.height * display.scaleFactor)));
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: { width: maxWidth, height: maxHeight }
-  });
-  if (sources.length === 0) return [];
-
-  const captures: DisplayCapture[] = [];
-  for (const [index, display] of displays.entries()) {
-    const source =
-      sources.find((candidate) => candidate.display_id === String(display.id)) ??
-      sources[index] ??
-      sources[0];
-    if (!source) continue;
-    captures.push({
-      displayId: display.id,
-      bounds: {
-        x: display.bounds.x,
-        y: display.bounds.y,
-        width: display.bounds.width,
-        height: display.bounds.height
-      },
-      scaleFactor: display.scaleFactor,
-      image: source.thumbnail,
-      // JPEG for the overlay preview: encoding a full-resolution PNG for every
-      // display blocks the main process and ships tens of megabytes over IPC.
-      // The confirmed crop is still encoded as PNG from the native image.
-      dataUrl: `data:image/jpeg;base64,${source.thumbnail.toJPEG(90).toString('base64')}`
+/**
+ * Capture one display at native pixels. This runs only after the user confirms
+ * a selection, so the overlay stays live and nothing is grabbed up front.
+ */
+export async function captureDisplay(
+  display: Electron.Display
+): Promise<DisplayCapture | null> {
+  let sources: Electron.DesktopCapturerSource[];
+  try {
+    sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: Math.ceil(display.size.width * display.scaleFactor),
+        height: Math.ceil(display.size.height * display.scaleFactor)
+      }
     });
+  } catch {
+    return null;
   }
-  return captures;
+
+  const source = matchScreenSource(sources, display.id);
+  if (!source) return null;
+  const size = source.thumbnail.getSize();
+  if (size.width <= 0 || size.height <= 0) return null;
+
+  return {
+    displayId: display.id,
+    bounds: {
+      x: display.bounds.x,
+      y: display.bounds.y,
+      width: display.bounds.width,
+      height: display.bounds.height
+    },
+    scaleFactor: display.scaleFactor,
+    image: source.thumbnail
+  };
 }
 
 export function cropCapture(

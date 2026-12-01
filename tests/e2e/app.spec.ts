@@ -30,6 +30,9 @@ test('onboarding creates a library and reaches the main app', async () => {
     await expect(window.getByRole('button', { name: /聊天/ })).toBeVisible();
     await expect(window.getByRole('button', { name: /资料库/ })).toBeVisible();
     await expect(window.getByRole('button', { name: /设置/ })).toBeVisible();
+
+    // The floating orb is gone; there is no second always-on-top window.
+    expect(app.windows().some((page) => page.url().includes('orb.html'))).toBe(false);
   } finally {
     await app.close();
     rmSync(userData, { recursive: true, force: true });

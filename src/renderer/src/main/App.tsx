@@ -4,14 +4,12 @@ import { Onboarding } from './Onboarding';
 import { Libraries } from './Libraries';
 import { Settings } from './Settings';
 import { Chat } from './Chat';
-import { History } from './History';
 
-type Tab = 'chat' | 'libraries' | 'history' | 'settings';
+type Tab = 'chat' | 'libraries' | 'settings';
 
 const NAV: Array<{ key: Tab; eyebrow: string; label: string }> = [
   { key: 'chat', eyebrow: 'Chat', label: '聊天' },
   { key: 'libraries', eyebrow: 'Library', label: '资料库' },
-  { key: 'history', eyebrow: 'History', label: '历史' },
   { key: 'settings', eyebrow: 'Settings', label: '设置' }
 ];
 
@@ -47,14 +45,6 @@ function NavIcon({ tab }: { tab: Tab }): JSX.Element {
       <svg {...common}>
         <path d="M4 4.5h5.5v15H4zM14.5 4.5H20v15h-5.5z" />
         <path d="M6.7 8h.1M17.2 8h.1" />
-      </svg>
-    );
-  }
-  if (tab === 'history') {
-    return (
-      <svg {...common}>
-        <circle cx="12" cy="12" r="8.5" />
-        <path d="M12 7.5V12l3 2" />
       </svg>
     );
   }
@@ -156,13 +146,15 @@ export function App(): JSX.Element {
           <span className="hotkey">
             <kbd>{boot.config.hotkeys.input}</kbd> 打开输入栏
           </span>
+          <span className="hotkey">
+            <kbd>{boot.config.hotkeys.panel}</kbd> 答案卡片
+          </span>
         </div>
       </aside>
 
       <section className="content">
         {tab === 'chat' ? <Chat boot={boot} refresh={refresh} /> : null}
         {tab === 'libraries' ? <Libraries boot={boot} refresh={refresh} /> : null}
-        {tab === 'history' ? <History /> : null}
         {tab === 'settings' ? <Settings boot={boot} refresh={refresh} /> : null}
       </section>
     </main>

@@ -13,6 +13,7 @@ let server: Server;
 let baseUrl = '';
 let chatRequests = 0;
 let embeddingRaw = '';
+let lastChatBody: Record<string, unknown> | null = null;
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -70,6 +71,7 @@ beforeAll(async () => {
     }
     if (url === '/v1/chat/completions') {
       chatRequests += 1;
+      lastChatBody = body;
       if (body.response_format && body.model === 'json-reject') {
         sendJson(res, 400, { error: 'response_format not supported' });
         return;
@@ -151,6 +153,39 @@ describe('streamChat', () => {
       deltas.push(delta);
     }
     expect(deltas.join('')).toBe('【答案】\nB\n【解析】\n因为…【引用】\n无');
+  });
+
+  it('sends reasoning effort and extra provider parameters', async () => {
+    lastChatBody = null;
+    for await (const _delta of streamChat({
+      ...auth,
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+      reasoningEffort: 'high',
+      extraBody: { enable_thinking: true, thinking: { type: 'enabled' } }
+    })) {
+      // Drain the stream.
+    }
+    expect(lastChatBody).toMatchObject({
+      reasoning_effort: 'high',
+      enable_thinking: true,
+      thinking: { type: 'enabled' },
+      model: 'm',
+      stream: true
+    });
+  });
+
+  it('leaves reasoning effort out when following the model default', async () => {
+    lastChatBody = null;
+    for await (const _delta of streamChat({
+      ...auth,
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+      reasoningEffort: 'default'
+    })) {
+      // Drain the stream.
+    }
+    expect(lastChatBody).not.toHaveProperty('reasoning_effort');
   });
 
   it('throws ApiError on unauthorized', async () => {

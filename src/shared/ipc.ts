@@ -2,23 +2,33 @@ import type {
   AppConfig,
   ChatRecord,
   DocumentRecord,
-  LibraryRecord,
-  MessageRecord
+  LibraryRecord
 } from './types';
 
 export const CH = {
-  overlayInit: 'overlay:get-init',
   overlayConfirm: 'overlay:confirm',
   overlayCancel: 'overlay:cancel',
   inputInit: 'input:get-init',
   inputShow: 'input:show',
   inputSend: 'input:send',
   inputCancel: 'input:cancel',
-  orbActivate: 'orb:activate',
+  inputAutoHeight: 'input:auto-height',
+  inputResizeStart: 'input:resize-start',
+  inputResizeMove: 'input:resize-move',
+  inputResizeEnd: 'input:resize-end',
+  inputRemeasure: 'input:remeasure',
   panelGetState: 'panel:get-state',
   panelState: 'panel:state',
   panelColor: 'panel:color',
   panelResize: 'panel:resize',
+  panelDragStart: 'panel:drag-start',
+  panelDragMove: 'panel:drag-move',
+  panelDragEnd: 'panel:drag-end',
+  panelResizeStart: 'panel:resize-start',
+  panelResizeMove: 'panel:resize-move',
+  panelResizeEnd: 'panel:resize-end',
+  panelFocusInput: 'panel:focus-input',
+  panelFollowUp: 'panel:follow-up',
   panelInteractive: 'panel:interactive',
   panelCopy: 'panel:copy',
   panelClose: 'panel:close',
@@ -41,7 +51,6 @@ export const CH = {
   mainDeleteChat: 'main:delete-chat',
   mainSelectChat: 'main:select-chat',
   mainGetMessages: 'main:get-messages',
-  mainSearchMessages: 'main:search-messages',
   mainCopyText: 'main:copy-text',
   mainMessageUpdated: 'main:message-updated'
 } as const;
@@ -52,16 +61,16 @@ export interface PanelColor {
   backdropOpacity: number;
 }
 
-export interface OverlayInit {
-  displayId: number;
-  dataUrl: string;
-  width: number;
-  height: number;
-  scaleFactor: number;
-}
+export type InputTheme = 'light' | 'dark';
 
 export interface InputInit {
   imageDataUrl: string | null;
+  /** Highest window height this display can give the input bar. */
+  maxHeight: number;
+  /** Tone of the screen behind the bar; the bar itself stays warm paper. */
+  theme: InputTheme;
+  /** True when the background is busy enough to need a stronger hairline. */
+  outline: boolean;
 }
 
 export interface BootstrapState {
@@ -113,10 +122,6 @@ export interface ProbeEmbeddingResult {
 export interface SaveConfigResult {
   failedHotkeys: string[];
   reindexed: boolean;
-}
-
-export interface SearchResult {
-  messages: MessageRecord[];
 }
 
 export interface MessageUpdated {

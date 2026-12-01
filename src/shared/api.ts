@@ -1,9 +1,9 @@
-import type { InputInit, OverlayInit } from './ipc';
+import type { InputInit } from './ipc';
 import type { Rect } from './types';
+import type { ResizeEdge } from './geometry';
 
 export interface PreloadApi {
   overlay: {
-    getInit(): Promise<OverlayInit | null>;
     confirm(rect: Rect): Promise<void>;
     cancel(): Promise<void>;
   };
@@ -12,15 +12,25 @@ export interface PreloadApi {
     send(text: string): Promise<void>;
     cancel(): Promise<void>;
     onShow(callback: (init: InputInit) => void): () => void;
-  };
-  orb: {
-    activate(): void;
+    autoHeight(height: number): void;
+    resizeStart(edge: ResizeEdge, x: number, y: number): void;
+    resizeMove(x: number, y: number): void;
+    resizeEnd(): void;
+    onRemeasure(callback: () => void): () => void;
   };
   panel: {
     getState(): Promise<{ state: unknown; color: unknown }>;
     onState(callback: (state: unknown) => void): () => void;
     onColor(callback: (color: unknown) => void): () => void;
     resize(height: number): void;
+    dragStart(x: number, y: number): void;
+    dragMove(x: number, y: number): void;
+    dragEnd(): void;
+    resizeStart(edge: ResizeEdge, x: number, y: number): void;
+    resizeMove(x: number, y: number): void;
+    resizeEnd(): void;
+    focusInput(): void;
+    followUp(text: string): void;
     setInteractive(value: boolean): void;
     copy(): void;
     close(): void;
@@ -43,7 +53,6 @@ export interface PreloadApi {
     deleteChat(chatId: string): Promise<void>;
     selectChat(chatId: string): Promise<void>;
     getMessages(chatId: string): Promise<import('./types').MessageRecord[]>;
-    searchMessages(query: string): Promise<import('./types').MessageRecord[]>;
     copyText(text: string): Promise<void>;
     onMessageUpdated(callback: (payload: import('./ipc').MessageUpdated) => void): () => void;
     onStateChanged(callback: () => void): () => void;

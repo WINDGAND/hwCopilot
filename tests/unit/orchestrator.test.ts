@@ -9,6 +9,7 @@ import { listMessages } from '../../src/main/db/messages';
 import { askQuestion, type OrchestratorDeps } from '../../src/main/answer/orchestrator';
 import type { ChatOptions } from '../../src/main/api/openai';
 import type { ModelConfig } from '../../src/shared/types';
+import { LIMITS } from '../../src/shared/constants';
 
 let dir: string;
 let db: Db;
@@ -83,7 +84,8 @@ describe('askQuestion', () => {
       deps({ writeClipboard: (text) => copied.push(text) }),
       input(chat.id, '用重要极限'),
       (event) => {
-        events.push(event.type);
+        // Partial (streaming) events are checked separately below.
+        if (!event.type.endsWith('Partial')) events.push(event.type);
         if (event.type === 'answer') answerEvents.push({ answer: event.answer, copied: event.copied });
       }
     );
@@ -192,6 +194,30 @@ describe('askQuestion', () => {
     expect(userText).toContain('题目：\n只写最终答案');
     expect(userText).not.toContain('（见截图）');
     expect(JSON.stringify(messages)).not.toContain('（见截图）');
+  });
+
+  it('applies the answer detail and thinking settings to the request', async () => {
+    const { chat } = setup();
+    let received: ChatOptions | null = null;
+    await askQuestion(
+      deps({
+        getGeneration: () => ({
+          answerDetail: 'detailed',
+          reasoningEffort: 'high',
+          extraParams: '{"enable_thinking": true}'
+        }),
+        streamChat: async function* (options) {
+          received = options;
+          yield '【答案】\nB\n【解析】\n理由\n【引用】\n无';
+        }
+      }),
+      input(chat.id)
+    );
+    const options = received as ChatOptions | null;
+    expect(options?.reasoningEffort).toBe('high');
+    expect(options?.extraBody).toEqual({ enable_thinking: true });
+    expect(options?.timeoutMs).toBe(LIMITS.ANSWER_TIMEOUT_MS);
+    expect(options?.messages[0].content).toContain('本次作答详细度：详尽');
   });
 
   it('rejects chats without mounted libraries', async () => {

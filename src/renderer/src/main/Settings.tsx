@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { BootstrapState } from '../../../shared/ipc';
 import type { AppConfig } from '../../../shared/types';
 
@@ -13,6 +13,19 @@ export function Settings({
   const [apiKey, setApiKey] = useState('');
   const [message, setMessage] = useState('');
   const [tests, setTests] = useState<Record<string, string>>({});
+
+  // The input bar persists its size when the user drags its edges. Keep the
+  // draft in sync so saving settings does not overwrite a newer size.
+  useEffect(() => {
+    setDraft((current) => ({
+      ...current,
+      appearance: {
+        ...current.appearance,
+        inputWidth: boot.config.appearance.inputWidth,
+        inputHeight: boot.config.appearance.inputHeight
+      }
+    }));
+  }, [boot.config.appearance.inputWidth, boot.config.appearance.inputHeight]);
 
   const save = async (): Promise<void> => {
     setMessage('');
@@ -125,6 +138,77 @@ export function Settings({
         </section>
 
         <section className="settings-section">
+          <span className="eyebrow">Generation</span>
+          <h2>作答</h2>
+          <label>
+            回答详细度
+            <select
+              value={draft.generation.answerDetail}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  generation: {
+                    ...draft.generation,
+                    answerDetail: event.target.value as AppConfig['generation']['answerDetail']
+                  }
+                })
+              }
+            >
+              <option value="standard">标准（完整步骤 + 完整解析）</option>
+              <option value="concise">简洁（步骤完整，解析精简）</option>
+              <option value="detailed">详尽（含拓展、替代解法与检验）</option>
+            </select>
+          </label>
+          <p className="muted">
+            无论选哪档，答案都会保留完整得分步骤；“简洁”只压缩解析，不会省掉过程。
+          </p>
+          <label>
+            思考强度
+            <select
+              value={draft.generation.reasoningEffort}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  generation: {
+                    ...draft.generation,
+                    reasoningEffort: event.target.value as AppConfig['generation']['reasoningEffort']
+                  }
+                })
+              }
+            >
+              <option value="default">跟随模型默认（不额外传参）</option>
+              <option value="none">关闭思考</option>
+              <option value="low">低</option>
+              <option value="medium">中</option>
+              <option value="high">高</option>
+            </select>
+          </label>
+          <p className="muted">
+            通过 reasoning_effort 传给接口。若服务商使用别的开关（如 DeepSeek 的 thinking、
+            Qwen 的 enable_thinking），在下方自行填写；接口不识别时可能报 400，可改回“跟随模型默认”。
+          </p>
+          <label>
+            额外请求参数（JSON）
+            <textarea
+              rows={3}
+              value={draft.generation.extraParams}
+              placeholder={'{"enable_thinking": true}'}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  generation: { ...draft.generation, extraParams: event.target.value }
+                })
+              }
+            />
+          </label>
+          <p className="muted">
+            会合并进 chat/completions 请求体；留空即不发送。思考过程只影响生成，不会显示在答案里。若接口默认输出上限太低、答案被截断，可在此加
+            {' '}
+            {'{"max_tokens": 8192}'}。
+          </p>
+        </section>
+
+        <section className="settings-section">
           <span className="eyebrow">Appearance</span>
           <h2>外观</h2>
           <label>
@@ -207,6 +291,13 @@ export function Settings({
             <input
               value={draft.hotkeys.input}
               onChange={(event) => setDraft({ ...draft, hotkeys: { ...draft.hotkeys, input: event.target.value } })}
+            />
+          </label>
+          <label>
+            显示 / 隐藏答案卡片
+            <input
+              value={draft.hotkeys.panel}
+              onChange={(event) => setDraft({ ...draft, hotkeys: { ...draft.hotkeys, panel: event.target.value } })}
             />
           </label>
           <p className="muted">格式示例：Alt+Q、Ctrl+Shift+A；冲突时会提示注册失败。</p>

@@ -1,11 +1,12 @@
-import { BrowserWindow, desktopCapturer, ipcMain, screen } from 'electron';
+import { BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen } from 'electron';
 import { join } from 'node:path';
 import type { AppState } from '../appState';
 import type { PanelState } from '../../shared/types';
 import { CH, type PanelColor } from '../../shared/ipc';
 import { decideTextColor, type ColorDecision } from '../color/contrast';
 import { mapRectToThumbnail, ringRects, statsFromBgra } from '../color/sampling';
-import { clampRect } from '../../shared/geometry';
+import { clampRect, keepInside, resizeRect, type ResizeEdge } from '../../shared/geometry';
+import type { Rect } from '../../shared/types';
 import { writeClipboard } from '../answer/clipboard';
 
 let panelWindow: BrowserWindow | null = null;
@@ -15,7 +16,80 @@ let samplingInFlight = false;
 let autoHideTimer: NodeJS.Timeout | null = null;
 let lastDecision: ColorDecision | null = null;
 let lastColor: PanelColor | null = null;
-let pinnedPosition: { x: number; y: number } | null = null;
+let dragSession: { cursor: { x: number; y: number }; bounds: Rect } | null = null;
+
+// The renderer captures the pointer on its header/handles, so move events keep
+// arriving even when the cursor leaves the card; no OS-cursor polling needed.
+function stopDrag(): void {
+  dragSession = null;
+}
+
+function applyDragTo(cursor: { x: number; y: number }): void {
+  const win = panelWindow;
+  if (!win || win.isDestroyed() || !dragSession) return;
+  const bounds = dragSession.bounds;
+  const next = keepInside(
+    {
+      x: bounds.x + (cursor.x - dragSession.cursor.x),
+      y: bounds.y + (cursor.y - dragSession.cursor.y),
+      width: bounds.width,
+      height: bounds.height
+    },
+    screen.getDisplayMatching(bounds).workArea
+  );
+  win.setBounds(next);
+}
+
+
+let resizeSession: { edge: ResizeEdge; cursor: { x: number; y: number }; bounds: Rect } | null = null;
+
+function stopResize(): void {
+  resizeSession = null;
+}
+
+function applyResizeTo(cursor: { x: number; y: number }): void {
+  const win = panelWindow;
+  if (!win || win.isDestroyed() || !resizeSession) return;
+  const display = screen.getDisplayMatching(resizeSession.bounds);
+  const area = display.workArea;
+  const next = resizeRect(
+    resizeSession.bounds,
+    resizeSession.edge,
+    cursor.x - resizeSession.cursor.x,
+    cursor.y - resizeSession.cursor.y,
+    {
+      minWidth: PANEL_MIN_WIDTH,
+      minHeight: PANEL_MIN_HEIGHT,
+      maxWidth: Math.min(PANEL_MAX_WIDTH, area.width - 32),
+      maxHeight: Math.floor(area.height * 0.9),
+      area
+    }
+  );
+  win.setBounds(next);
+}
+
+
+const PANEL_MIN_WIDTH = 280;
+const PANEL_MIN_HEIGHT = 120;
+const PANEL_MAX_WIDTH = 900;
+
+// Esc closes the card, but the card never takes keyboard focus. The shortcut
+// is therefore only registered while the card is on screen.
+function registerEscape(state: AppState): void {
+  try {
+    globalShortcut.register('Escape', () => hidePanelWindow(state));
+  } catch {
+    // Another app may own Esc; the card still closes with its × button.
+  }
+}
+
+function unregisterEscape(): void {
+  try {
+    globalShortcut.unregister('Escape');
+  } catch {
+    // Not registered.
+  }
+}
 
 function panelWidth(state: AppState): number {
   return state.config?.appearance.panelMaxWidth ?? 420;
@@ -32,10 +106,10 @@ function displayForCursor(): Electron.Display {
 function positionForHeight(
   state: AppState,
   display: Electron.Display,
-  height: number
+  height: number,
+  width = panelWidth(state)
 ): { x: number; y: number; width: number } {
   const margin = panelMargin(state);
-  const width = panelWidth(state);
   const x = display.workArea.x + display.workArea.width - width - margin;
   const y = display.workArea.y + display.workArea.height - height - margin;
   return { x, y, width };
@@ -72,10 +146,8 @@ function ensurePanelWindow(state: AppState): BrowserWindow {
   });
   panelWindow.setAlwaysOnTop(true, 'screen-saver');
   panelWindow.setIgnoreMouseEvents(true, { forward: true });
-  // Remember where the user dragged the panel for the rest of the session.
-  panelWindow.on('moved', () => {
-    const bounds = panelWindow?.getBounds();
-    if (bounds) pinnedPosition = { x: bounds.x, y: bounds.y };
+  panelWindow.on('blur', () => {
+    if (panelWindow && !panelWindow.isDestroyed()) panelWindow.setFocusable(false);
   });
   state.windows.panel = panelWindow;
 
@@ -192,24 +264,23 @@ export async function showPanelWindow(state: AppState, initial: PanelState): Pro
   // sample includes the old panel sitting in the same corner.
   if (win.isVisible()) win.hide();
   const display = displayForCursor();
-  const auto = positionForHeight(state, display, win.getBounds().height);
-  const onScreen =
-    pinnedPosition &&
-    pinnedPosition.x >= display.workArea.x &&
-    pinnedPosition.x + auto.width <= display.workArea.x + display.workArea.width &&
-    pinnedPosition.y >= display.workArea.y &&
-    pinnedPosition.y <= display.workArea.y + display.workArea.height - 40;
-  win.setBounds({
-    x: onScreen && pinnedPosition ? pinnedPosition.x : auto.x,
-    y: onScreen && pinnedPosition ? pinnedPosition.y : auto.y,
-    width: auto.width,
-    height: win.getBounds().height
-  });
+  const userSize = state.config?.appearance.panelSize;
+  const height = userSize?.height ?? win.getBounds().height;
+  const width = userSize?.width ?? panelWidth(state);
+  const auto = positionForHeight(state, display, height, width);
+  const saved = state.config?.appearance.panelPosition;
+  // A dragged card keeps its top-left corner; the default card sits in the
+  // bottom-right corner, where the input bar was.
+  const bounds = saved
+    ? keepInside({ x: saved.x, y: saved.y, width, height }, display.workArea)
+    : { x: auto.x, y: auto.y, width, height };
+  win.setBounds(bounds);
   const ready = !win.webContents.isLoadingMainFrame();
   const present = async (): Promise<void> => {
     await sampleAndSend(state, win, true);
     win.webContents.send(CH.panelState, currentState);
     win.showInactive();
+    registerEscape(state);
     startSampling(state, win);
     scheduleAutoHide(state);
   };
@@ -224,7 +295,20 @@ export function updatePanelState(state: AppState, next: PanelState): void {
   }
 }
 
+/** Show the last answer again, or hide it if it is already on screen. */
+export function togglePanelWindow(state: AppState): void {
+  if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) {
+    hidePanelWindow(state);
+    return;
+  }
+  if (currentState) void showPanelWindow(state, currentState);
+}
+
 export function hidePanelWindow(state: AppState): void {
+  stopDrag();
+  if (panelWindow && !panelWindow.isDestroyed()) panelWindow.setFocusable(false);
+  stopResize();
+  unregisterEscape();
   if (samplingTimer) clearInterval(samplingTimer);
   samplingTimer = null;
   clearAutoHide();
@@ -235,17 +319,112 @@ export function hidePanelWindow(state: AppState): void {
   void state;
 }
 
-export function registerPanelIpc(state: AppState): void {
+export function registerPanelIpc(
+  state: AppState,
+  persistLayout: (layout: { position: { x: number; y: number }; size?: { width: number; height: number } }) => void,
+  onFollowUp: (text: string) => void
+): void {
   ipcMain.handle(CH.panelGetState, () => ({ state: currentState, color: lastColor }));
 
   ipcMain.on(CH.panelResize, (_event, height: number) => {
     if (!panelWindow || panelWindow.isDestroyed()) return;
     if (!Number.isFinite(height)) return;
-    const display = screen.getDisplayMatching(panelWindow.getBounds());
+    // Once the user has sized the card, the content no longer drives height.
+    // Also ignore content reports while a resize drag is in progress: changing
+    // the window width re-wraps the text and would otherwise snap it back.
+    if (state.config?.appearance.panelSize || resizeSession) return;
+    const current = panelWindow.getBounds();
+    const display = screen.getDisplayMatching(current);
     const maxHeight = Math.floor(display.workArea.height * 0.6);
     const nextHeight = Math.max(80, Math.min(Math.round(height), maxHeight));
+    if (state.config?.appearance.panelPosition) {
+      // Dragged card: grow downward from its top edge, staying on screen.
+      panelWindow.setBounds(
+        keepInside({ x: current.x, y: current.y, width: current.width, height: nextHeight }, display.workArea)
+      );
+      return;
+    }
     const position = positionForHeight(state, display, nextHeight);
     panelWindow.setBounds({ x: position.x, y: position.y, width: position.width, height: nextHeight });
+  });
+
+  ipcMain.on(CH.panelDragStart, (_event, payload: { x?: unknown; y?: unknown } | undefined) => {
+    if (!panelWindow || panelWindow.isDestroyed()) return;
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    const cursor = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : screen.getCursorScreenPoint();
+    dragSession = { cursor, bounds: panelWindow.getBounds() };
+  });
+
+  ipcMain.on(CH.panelDragMove, (_event, payload: { x?: unknown; y?: unknown } | undefined) => {
+    if (!dragSession) return;
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    applyDragTo({ x, y });
+  });
+
+  ipcMain.on(CH.panelDragEnd, () => {
+    if (!dragSession || !panelWindow || panelWindow.isDestroyed()) {
+      stopDrag();
+      return;
+    }
+    stopDrag();
+    const bounds = panelWindow.getBounds();
+    persistLayout({ position: { x: bounds.x, y: bounds.y } });
+  });
+
+  ipcMain.on(CH.panelResizeStart, (_event, payload: { edge?: unknown; x?: unknown; y?: unknown } | undefined) => {
+    if (!panelWindow || panelWindow.isDestroyed()) return;
+    const edge = payload?.edge;
+    if (
+      edge !== 'left' &&
+      edge !== 'right' &&
+      edge !== 'top' &&
+      edge !== 'top-right' &&
+      edge !== 'bottom' &&
+      edge !== 'bottom-right'
+    ) {
+      return;
+    }
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    const cursor = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : screen.getCursorScreenPoint();
+    resizeSession = { edge, cursor, bounds: panelWindow.getBounds() };
+  });
+
+  ipcMain.on(CH.panelResizeMove, (_event, payload: { x?: unknown; y?: unknown } | undefined) => {
+    if (!resizeSession) return;
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    applyResizeTo({ x, y });
+  });
+
+  ipcMain.on(CH.panelResizeEnd, () => {
+    if (!resizeSession || !panelWindow || panelWindow.isDestroyed()) {
+      stopResize();
+      return;
+    }
+    stopResize();
+    const bounds = panelWindow.getBounds();
+    persistLayout({
+      position: { x: bounds.x, y: bounds.y },
+      size: { width: bounds.width, height: bounds.height }
+    });
+  });
+
+  // The card never takes focus by itself. Only the follow-up box asks for it,
+  // and gives it back when the window loses focus.
+  ipcMain.on(CH.panelFocusInput, () => {
+    if (!panelWindow || panelWindow.isDestroyed()) return;
+    panelWindow.setFocusable(true);
+    panelWindow.focus();
+  });
+
+  ipcMain.on(CH.panelFollowUp, (_event, text: unknown) => {
+    const question = typeof text === 'string' ? text.trim() : '';
+    if (question) onFollowUp(question);
   });
 
   ipcMain.on(CH.panelInteractive, (_event, interactive: boolean) => {

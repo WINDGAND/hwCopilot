@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { BootstrapState } from '../../../shared/ipc';
 import type { MessageRecord } from '../../../shared/types';
 import { imageUrl } from '../imageUrl';
+import { ImagePreview } from './ImagePreview';
 
 export function Chat({
   boot,
@@ -15,10 +16,12 @@ export function Chat({
   const [picking, setPicking] = useState(false);
   const [selected, setSelected] = useState<string[]>(boot.libraries[0] ? [boot.libraries[0].id] : []);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
+  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null);
   const copyTimer = useRef<number | null>(null);
 
   const load = async (id: string): Promise<void> => {
@@ -95,6 +98,13 @@ export function Chat({
   const current = boot.chats.find((chat) => chat.id === chatId);
   const title = current?.title ?? (current ? new Date(current.createdAt).toLocaleString() : '当前聊天');
 
+  const term = query.trim().toLowerCase();
+  const chats = term
+    ? boot.chats.filter((chat) =>
+        (chat.title ?? new Date(chat.createdAt).toLocaleString()).toLowerCase().includes(term)
+      )
+    : boot.chats;
+
   return (
     <div className="chat-page">
       <aside className="chat-list">
@@ -105,7 +115,23 @@ export function Chat({
             新建
           </button>
         </div>
-        {boot.chats.map((chat) => {
+        <label className="chat-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" />
+            <path d="m15.5 15.5 4 4" />
+          </svg>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setQuery('');
+            }}
+            placeholder="搜索对话标题"
+            aria-label="搜索对话标题"
+          />
+        </label>
+        {chats.map((chat) => {
           const label = chat.title ?? new Date(chat.createdAt).toLocaleString();
           return (
             <div key={chat.id} className={`chat-row ${chatId === chat.id ? 'active' : ''}`}>
@@ -169,6 +195,10 @@ export function Chat({
           <p className="muted" style={{ padding: '4px 10px' }}>
             还没有聊天。
           </p>
+        ) : chats.length === 0 ? (
+          <p className="muted" style={{ padding: '4px 10px' }}>
+            没有匹配的对话。
+          </p>
         ) : null}
       </aside>
 
@@ -197,7 +227,22 @@ export function Chat({
                   message.role === 'user' ? (
                     <article key={message.id} className="message user">
                       <span className="message-role">你</span>
-                      {message.imagePath ? <img className="message-image" src={imageUrl(message.imagePath)} alt="截图" /> : null}
+                      {message.imagePath ? (
+                        <button
+                          type="button"
+                          className="message-image-button"
+                          title="点击放大预览"
+                          aria-label="放大查看题目截图"
+                          onClick={() =>
+                            setPreview({ src: imageUrl(message.imagePath as string), alt: '题目截图' })
+                          }
+                        >
+                          <img className="message-image" src={imageUrl(message.imagePath)} alt="截图" />
+                          <span className="message-image-zoom" aria-hidden="true">
+                            放大
+                          </span>
+                        </button>
+                      ) : null}
                       {message.text ? <p className="user-text">{message.text}</p> : null}
                     </article>
                   ) : (
@@ -245,6 +290,8 @@ export function Chat({
               <span>框选截图</span>
               <kbd>{boot.config.hotkeys.input}</kbd>
               <span>打开输入栏</span>
+              <kbd>{boot.config.hotkeys.panel}</kbd>
+              <span>答案卡片</span>
             </div>
           </div>
         )}
@@ -292,6 +339,8 @@ export function Chat({
           </div>
         ) : null}
       </section>
+
+      {preview ? <ImagePreview src={preview.src} alt={preview.alt} onClose={() => setPreview(null)} /> : null}
     </div>
   );
 }

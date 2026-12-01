@@ -1,74 +1,104 @@
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import { join } from 'node:path';
-import { CH, type InputInit } from '../../shared/ipc';
+import { CH, type InputInit, type InputTheme } from '../../shared/ipc';
 import type { Rect } from '../../shared/types';
+import { clamp, growRectToHeight, resizeRect, type Point, type ResizeEdge } from '../../shared/geometry';
+import { DEFAULT_CONFIG, LIMITS } from '../../shared/constants';
 import type { AppState } from '../appState';
+import {
+  DEFAULT_BACKGROUND_THEME,
+  sampleBackgroundTheme,
+  type BackgroundTheme
+} from '../color/background';
 
 let inputWindow: BrowserWindow | null = null;
-let animationToken = 0;
+let resizeSession: { edge: ResizeEdge; cursor: Point; bounds: Rect } | null = null;
+let resizeTimer: NodeJS.Timeout | null = null;
+let resizeMovedAt = 0;
+let currentTheme: InputTheme = DEFAULT_BACKGROUND_THEME.theme;
+let currentOutline = DEFAULT_BACKGROUND_THEME.outline;
+let showing = false;
+let showToken = 0;
 
-const INPUT_WIDTH = 560;
-const INPUT_HEIGHT = 190;
 const INPUT_MARGIN = 24;
 
-function currentInit(state: AppState): InputInit {
-  return { imageDataUrl: state.pendingImage?.dataUrl ?? null };
-}
-
-function inputPosition(): { x: number; y: number } {
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  return {
-    x: display.workArea.x + display.workArea.width - INPUT_WIDTH - INPUT_MARGIN,
-    y: display.workArea.y + display.workArea.height - INPUT_HEIGHT - INPUT_MARGIN
-  };
-}
-
-function targetBounds(): Rect {
-  return { ...inputPosition(), width: INPUT_WIDTH, height: INPUT_HEIGHT };
-}
-
-function setOpacity(win: BrowserWindow, value: number): void {
-  try {
-    win.setOpacity(value);
-  } catch {
-    // Some window managers do not support opacity; animation still moves bounds.
+function stopResizeTimer(): void {
+  if (resizeTimer) {
+    clearInterval(resizeTimer);
+    resizeTimer = null;
   }
 }
 
-function animateBounds(
-  win: BrowserWindow,
-  from: Rect,
-  to: Rect,
-  duration: number,
-  fade: 'in' | 'out'
-): Promise<void> {
-  const token = ++animationToken;
-  return new Promise((resolve) => {
-    const started = Date.now();
-    setOpacity(win, fade === 'in' ? 0 : 1);
-    const timer = setInterval(() => {
-      if (token !== animationToken || win.isDestroyed()) {
-        clearInterval(timer);
-        resolve();
-        return;
-      }
-      const t = Math.min(1, (Date.now() - started) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      win.setBounds({
-        x: Math.round(from.x + (to.x - from.x) * eased),
-        y: Math.round(from.y + (to.y - from.y) * eased),
-        width: Math.max(1, Math.round(from.width + (to.width - from.width) * eased)),
-        height: Math.max(1, Math.round(from.height + (to.height - from.height) * eased))
-      });
-      setOpacity(win, fade === 'in' ? eased : 1 - eased);
-      if (t >= 1) {
-        clearInterval(timer);
-        setOpacity(win, fade === 'in' ? 1 : 1);
-        resolve();
-      }
-    }, 16);
-    timer.unref?.();
-  });
+function applyResizeTo(cursor: Point): void {
+  const win = inputWindow;
+  if (!win || win.isDestroyed() || !resizeSession) return;
+  const display = screen.getDisplayMatching(resizeSession.bounds);
+  const area = display.workArea;
+  const maxWidth = Math.min(LIMITS.INPUT_MAX_WIDTH, Math.max(LIMITS.INPUT_MIN_WIDTH, area.width - 32));
+  const maxHeight = Math.min(LIMITS.INPUT_MAX_HEIGHT, maxInputHeight(display));
+  const next = resizeRect(
+    resizeSession.bounds,
+    resizeSession.edge,
+    cursor.x - resizeSession.cursor.x,
+    cursor.y - resizeSession.cursor.y,
+    {
+      minWidth: Math.min(LIMITS.INPUT_MIN_WIDTH, maxWidth),
+      minHeight: Math.min(LIMITS.INPUT_MIN_HEIGHT, maxHeight),
+      maxWidth,
+      maxHeight,
+      area
+    }
+  );
+  win.setBounds(next);
+}
+
+function applyResizeFromCursor(): void {
+  // Once the pointer leaves the window, the renderer stops sending moves;
+  // after a short pause, continue from the OS cursor position instead.
+  if (Date.now() - resizeMovedAt <= 60) return;
+  applyResizeTo(screen.getCursorScreenPoint());
+}
+
+function inputWidth(state: AppState): number {
+  const configured = state.config?.appearance.inputWidth ?? DEFAULT_CONFIG.appearance.inputWidth;
+  return clamp(Math.round(configured), LIMITS.INPUT_MIN_WIDTH, LIMITS.INPUT_MAX_WIDTH);
+}
+
+function inputHeight(state: AppState): number {
+  const configured = state.config?.appearance.inputHeight ?? DEFAULT_CONFIG.appearance.inputHeight;
+  return clamp(Math.round(configured), LIMITS.INPUT_MIN_HEIGHT, LIMITS.INPUT_MAX_HEIGHT);
+}
+
+function maxInputHeight(display: Electron.Display): number {
+  return Math.min(LIMITS.INPUT_MAX_HEIGHT, Math.floor(display.workArea.height * 0.45));
+}
+
+function displayForInput(): Electron.Display {
+  const win = inputWindow && !inputWindow.isDestroyed() ? inputWindow : null;
+  return win
+    ? screen.getDisplayMatching(win.getBounds())
+    : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+}
+
+function currentInit(state: AppState): InputInit {
+  return {
+    imageDataUrl: state.pendingImage?.dataUrl ?? null,
+    maxHeight: maxInputHeight(displayForInput()),
+    theme: currentTheme,
+    outline: currentOutline
+  };
+}
+
+function inputPosition(state: AppState): { x: number; y: number } {
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  return {
+    x: display.workArea.x + display.workArea.width - inputWidth(state) - INPUT_MARGIN,
+    y: display.workArea.y + display.workArea.height - inputHeight(state) - INPUT_MARGIN
+  };
+}
+
+function targetBounds(state: AppState): Rect {
+  return { ...inputPosition(state), width: inputWidth(state), height: inputHeight(state) };
 }
 
 function loadInputWindow(state: AppState, bounds: Rect): BrowserWindow {
@@ -104,75 +134,186 @@ function loadInputWindow(state: AppState, bounds: Rect): BrowserWindow {
   return win;
 }
 
-export function registerInputIpc(state: AppState, onCancel: () => void): void {
+function senderWindow(event: Electron.IpcMainEvent): BrowserWindow | null {
+  const win = inputWindow;
+  return win && !win.isDestroyed() && event.sender === win.webContents ? win : null;
+}
+
+function applyAutoHeight(win: BrowserWindow, state: AppState, desired: number): void {
+  const bounds = win.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  const minHeight = Math.max(LIMITS.INPUT_MIN_HEIGHT, inputHeight(state));
+  const next = growRectToHeight(bounds, desired, minHeight, maxInputHeight(display), display.workArea);
+  if (next.height !== bounds.height || next.y !== bounds.y) win.setBounds(next);
+}
+
+export function registerInputIpc(
+  state: AppState,
+  onCancel: () => void,
+  persistSize?: (size: { width?: number; height?: number }) => void
+): void {
   ipcMain.handle(CH.inputInit, () => currentInit(state));
   ipcMain.handle(CH.inputCancel, () => onCancel());
+
+  ipcMain.on(CH.inputAutoHeight, (event, desired: unknown) => {
+    const win = senderWindow(event);
+    if (!win || !win.isVisible() || resizeSession) return;
+    const height = Number(desired);
+    if (!Number.isFinite(height)) return;
+    applyAutoHeight(win, state, height);
+  });
+
+  ipcMain.on(
+    CH.inputResizeStart,
+    (event, payload: { edge?: unknown; x?: unknown; y?: unknown } | undefined) => {
+      const win = senderWindow(event);
+      if (!win) return;
+      const edge = payload?.edge;
+      if (
+        edge !== 'left' &&
+        edge !== 'right' &&
+        edge !== 'top' &&
+        edge !== 'top-right' &&
+        edge !== 'bottom' &&
+        edge !== 'bottom-right'
+      ) {
+        return;
+      }
+      const x = Number(payload?.x);
+      const y = Number(payload?.y);
+      const cursor =
+        Number.isFinite(x) && Number.isFinite(y) ? { x, y } : screen.getCursorScreenPoint();
+      resizeSession = { edge, cursor, bounds: win.getBounds() };
+      resizeMovedAt = Date.now();
+      stopResizeTimer();
+      resizeTimer = setInterval(applyResizeFromCursor, 16);
+      resizeTimer.unref?.();
+    }
+  );
+
+  ipcMain.on(CH.inputResizeMove, (event, payload: { x?: unknown; y?: unknown } | undefined) => {
+    if (!senderWindow(event) || !resizeSession) return;
+    const x = Number(payload?.x);
+    const y = Number(payload?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    resizeMovedAt = Date.now();
+    applyResizeTo({ x, y });
+  });
+
+  ipcMain.on(CH.inputResizeEnd, (event) => {
+    const win = senderWindow(event);
+    if (!win || !resizeSession) return;
+    const session = resizeSession;
+    stopResizeTimer();
+    resizeSession = null;
+    const bounds = win.getBounds();
+    const size: { width?: number; height?: number } = {};
+    if (
+      session.edge === 'left' ||
+      session.edge === 'right' ||
+      session.edge === 'top-right' ||
+      session.edge === 'bottom-right'
+    ) {
+      size.width = bounds.width;
+    }
+    if (
+      session.edge === 'top' ||
+      session.edge === 'top-right' ||
+      session.edge === 'bottom' ||
+      session.edge === 'bottom-right'
+    ) {
+      size.height = bounds.height;
+    }
+    persistSize?.(size);
+    win.webContents.send(CH.inputRemeasure);
+  });
 }
 
 export function isInputVisible(): boolean {
   return Boolean(inputWindow && !inputWindow.isDestroyed() && inputWindow.isVisible());
 }
 
-/**
- * Show the input bar. When `animateFrom` is provided (orb click), the window
- * starts at those bounds and grows into its resting position.
- */
-export function showInputWindow(state: AppState, animateFrom?: Rect): void {
-  animationToken += 1;
-  const target = targetBounds();
-  const start = animateFrom ?? target;
+function waitForReady(win: BrowserWindow): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallback);
+      resolve();
+    };
+    win.once('ready-to-show', settle);
+    // A hidden transparent window can occasionally miss ready-to-show.
+    const fallback = setTimeout(settle, 500);
+    fallback.unref?.();
+  });
+}
 
-  if (!inputWindow || inputWindow.isDestroyed()) {
-    const win = loadInputWindow(state, start);
-    setOpacity(win, animateFrom ? 0 : 1);
-    win.once('ready-to-show', () => {
-      win.webContents.send(CH.inputShow, currentInit(state));
-      win.show();
-      if (animateFrom) {
-        void animateBounds(win, start, target, 220, 'in').then(() => win.focus());
-      } else {
+function sampleTheme(display: Electron.Display, rect: Rect): Promise<BackgroundTheme> {
+  return Promise.race([
+    sampleBackgroundTheme(display, rect),
+    new Promise<BackgroundTheme>((resolve) => {
+      // Never let a slow screen grab hold the bar back.
+      const timer = setTimeout(() => resolve(DEFAULT_BACKGROUND_THEME), 250);
+      timer.unref?.();
+    })
+  ]);
+}
+
+function presentInputWindow(win: BrowserWindow, state: AppState, token: number): Promise<void> {
+  return new Promise((resolve) => {
+    win.webContents.send(CH.inputShow, currentInit(state));
+    // Let the renderer paint the sampled theme before the window appears.
+    setTimeout(() => {
+      if (token === showToken && !win.isDestroyed()) {
+        win.show();
         win.focus();
+        win.webContents.send(CH.inputRemeasure);
       }
-    });
-    return;
-  }
+      resolve();
+    }, 32);
+  });
+}
 
-  state.windows.input = inputWindow;
-  inputWindow.setBounds(start);
-  setOpacity(inputWindow, animateFrom ? 0 : 1);
-  inputWindow.webContents.send(CH.inputShow, currentInit(state));
-  inputWindow.show();
-  if (animateFrom) {
-    void animateBounds(inputWindow, start, target, 220, 'in').then(() => inputWindow?.focus());
-  } else {
-    inputWindow.focus();
+/** Show the input bar at its resting position (bottom-right of the cursor display). */
+export async function showInputWindow(state: AppState): Promise<void> {
+  if (showing) return;
+  showing = true;
+  const token = ++showToken;
+  try {
+    stopResizeTimer();
+    resizeSession = null;
+    const target = targetBounds(state);
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const sampled = await sampleTheme(display, target);
+    // A new capture (or a cancel) may have started while the sample was
+    // running; do not pop the bar over it.
+    if (token !== showToken) return;
+    currentTheme = sampled.theme;
+    currentOutline = sampled.outline;
+
+    if (!inputWindow || inputWindow.isDestroyed()) {
+      const win = loadInputWindow(state, target);
+      await waitForReady(win);
+      await presentInputWindow(win, state, token);
+      return;
+    }
+
+    state.windows.input = inputWindow;
+    inputWindow.setBounds(target);
+    await presentInputWindow(inputWindow, state, token);
+  } finally {
+    showing = false;
   }
 }
 
+/** Hide the input bar and discard the pending screenshot/note. */
 export function hideInputWindow(state: AppState): void {
-  animationToken += 1;
+  showToken += 1;
+  stopResizeTimer();
+  resizeSession = null;
   state.pendingImage = null;
-  state.pendingNote = '';
   if (inputWindow && !inputWindow.isDestroyed()) {
-    setOpacity(inputWindow, 1);
     inputWindow.hide();
   }
-}
-
-/** Shrink the input bar into the orb, then hide it. */
-export function collapseInputWindow(state: AppState, target: Rect): void {
-  state.pendingImage = null;
-  state.pendingNote = '';
-  const win = inputWindow;
-  if (!win || win.isDestroyed() || !win.isVisible()) {
-    win?.hide();
-    return;
-  }
-  const from = win.getBounds();
-  void animateBounds(win, from, target, 180, 'out').then(() => {
-    if (!win.isDestroyed()) {
-      win.hide();
-      setOpacity(win, 1);
-    }
-  });
 }

@@ -21,15 +21,8 @@ import { createAppState } from './appState';
 import { createTray } from './tray';
 import { HotkeyManager } from './hotkeys';
 import { registerOverlayIpc, selectRegion } from './windows/overlay';
-import { collapseInputWindow, isInputVisible, registerInputIpc, showInputWindow } from './windows/input';
-import {
-  createOrbWindow,
-  getOrbBounds,
-  hideOrbWindow,
-  registerOrbIpc,
-  showOrbWindow
-} from './windows/orb';
-import { hidePanelWindow, registerPanelIpc, showPanelWindow, updatePanelState } from './windows/panel';
+import { hideInputWindow, isInputVisible, registerInputIpc, showInputWindow } from './windows/input';
+import { registerPanelIpc, showPanelWindow, togglePanelWindow, updatePanelState } from './windows/panel';
 import { IngestManager } from './rag/ingestManager';
 import { spawnIngestWorker } from './rag/utilitySpawn';
 import { persistIngestResult } from './rag/persist';
@@ -133,7 +126,23 @@ if (!app.requestSingleInstanceLock()) {
     return win;
   }
 
+  let capturing = false;
+
+  async function showCaptureError(): Promise<void> {
+    await showPanelWindow(state, {
+      messageId: randomUUID(),
+      answer: '',
+      analysis: '',
+      citations: [],
+      phase: 'error',
+      copied: false,
+      error: '截图失败，请重试'
+    });
+  }
+
   async function startCapture(): Promise<void> {
+    if (capturing) return;
+
     // Without an active chat there is nowhere to attach the screenshot; guide
     // the user to the main window instead of silently discarding the capture.
     if (!state.activeChatId) {
@@ -150,37 +159,30 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
 
-    hideOrbWindow();
-    let result: { dataUrl: string; png: Buffer } | null;
+    capturing = true;
     try {
-      result = await selectRegion();
+      // A new capture starts from scratch: drop any pending image and get the
+      // input bar out of the way of the live desktop.
+      hideInputWindow(state);
+      const outcome = await selectRegion();
+      if (outcome.status === 'ok') {
+        state.pendingImage = { dataUrl: outcome.dataUrl, png: outcome.png };
+        await showInputWindow(state);
+      } else if (outcome.status === 'error') {
+        console.error('capture failed', outcome.message);
+        await showCaptureError();
+      }
     } catch (error) {
       console.error('capture failed', error);
-      showOrbWindow(state);
-      return;
+      await showCaptureError();
+    } finally {
+      capturing = false;
     }
-    if (!result) {
-      showOrbWindow(state);
-      return;
-    }
-    state.pendingImage = { dataUrl: result.dataUrl, png: result.png };
-    showInputWindow(state);
-  }
-
-  function collapseToOrb(): void {
-    collapseInputWindow(state, getOrbBounds());
-    showOrbWindow(state);
-  }
-
-  function activateOrb(): void {
-    const from = getOrbBounds();
-    hideOrbWindow();
-    showInputWindow(state, from);
   }
 
   function toggleInput(): void {
-    if (isInputVisible()) collapseToOrb();
-    else activateOrb();
+    if (isInputVisible()) hideInputWindow(state);
+    else void showInputWindow(state);
   }
 
   app.whenReady().then(() => {
@@ -231,8 +233,8 @@ if (!app.requestSingleInstanceLock()) {
 
     if (state.db) {
       resetProcessingToPending(state.db);
-      // The floating orb can open the input bar before the main window is
-      // touched; resume the most recent conversation in that case.
+      // Resume the most recent conversation so Alt+Q works immediately after
+      // launch, before the user opens the main window.
       state.activeChatId = listChats(state.db)[0]?.id ?? null;
       const manager = new IngestManager({
         workerPath: join(__dirname, 'ingestWorker.js'),
@@ -294,14 +296,30 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     registerOverlayIpc();
-    registerInputIpc(state, collapseToOrb);
-    registerPanelIpc(state);
+    registerInputIpc(state, () => hideInputWindow(state), (size) => {
+      if (!state.config) return;
+      if (size.width !== undefined) state.config.appearance.inputWidth = size.width;
+      if (size.height !== undefined) state.config.appearance.inputHeight = size.height;
+      try {
+        saveConfig(configFile, state.config);
+        notifyMain();
+      } catch {
+        // Size persistence is best-effort; the current window keeps its size.
+      }
+    });
+    registerPanelIpc(state, (layout) => {
+      if (!state.config) return;
+      state.config.appearance.panelPosition = layout.position;
+      if (layout.size) state.config.appearance.panelSize = layout.size;
+      try {
+        saveConfig(configFile, state.config);
+      } catch {
+        // Position persistence is best-effort.
+      }
+    }, (text) => void askAndShow(text, null));
     ipcMain.handle('app:ping', () => 'pong');
-    ipcMain.handle('input:send', async (_event, text: string) => {
-      // Capture the image before collapsing the input bar clears it.
-      const image = state.pendingImage;
-      collapseToOrb();
-
+    // One question-and-answer round, shared by the input bar and card follow-ups.
+    async function askAndShow(text: string, image: { dataUrl: string; png: Buffer } | null): Promise<void> {
       if (!state.activeChatId) {
         state.windows.main?.show();
         await showPanelWindow(state, {
@@ -363,6 +381,7 @@ if (!app.requestSingleInstanceLock()) {
         return {
           db: state.db,
           getModels: () => state.config!.models,
+          getGeneration: () => state.config!.generation,
           getApiKey: () => secrets!.load() ?? '',
           streamChat: (options) => streamChatWithRetry(options, 1),
           embedTexts,
@@ -382,7 +401,13 @@ if (!app.requestSingleInstanceLock()) {
             imagePath
           },
           (event) => {
-            if (event.type === 'answer') {
+            if (event.type === 'thinking') {
+              patch({ thinking: true });
+            } else if (event.type === 'answerPartial') {
+              patch({ answer: event.answer, thinking: false });
+            } else if (event.type === 'analysisPartial') {
+              patch({ analysis: event.analysis });
+            } else if (event.type === 'answer') {
               patch({ answer: event.answer, copied: event.copied });
             } else if (event.type === 'analysis') {
               patch({ analysis: event.analysis });
@@ -408,21 +433,17 @@ if (!app.requestSingleInstanceLock()) {
         sendToMain(CH.mainMessageUpdated, { chatId: activeChatId });
         sendToMain(CH.mainStateChanged);
       }
+    }
+
+    ipcMain.handle('input:send', async (_event, text: string) => {
+      // Capture the image before hiding the input bar clears it.
+      const image = state.pendingImage;
+      hideInputWindow(state);
+      await askAndShow(text, image);
     });
 
     mainWindow = createMainWindow();
     state.windows.main = mainWindow;
-
-    registerOrbIpc(activateOrb);
-    createOrbWindow(state, (position) => {
-      if (!state.config) return;
-      state.config.appearance.orbPosition = position;
-      try {
-        saveConfig(configFile, state.config);
-      } catch {
-        // Position persistence is best-effort.
-      }
-    });
 
     const hotkeys = new HotkeyManager({
       register: (accelerator, callback) => {
@@ -437,7 +458,8 @@ if (!app.requestSingleInstanceLock()) {
     const applyHotkeys = (next: AppConfig): { failed: string[] } =>
       hotkeys.apply(next.hotkeys, {
         capture: () => void startCapture(),
-        input: toggleInput
+        input: toggleInput,
+        panel: () => togglePanelWindow(state)
       });
 
     registerMainIpc({
@@ -451,7 +473,8 @@ if (!app.requestSingleInstanceLock()) {
 
     hotkeys.apply(config.hotkeys, {
       capture: () => void startCapture(),
-      input: toggleInput
+      input: toggleInput,
+      panel: () => togglePanelWindow(state)
     });
 
     try {

@@ -10,13 +10,14 @@ export class HotkeyManager {
 
   apply(
     config: HotkeyConfig,
-    handlers: { capture: () => void; input: () => void }
+    handlers: { capture: () => void; input: () => void; panel: () => void }
   ): { failed: string[] } {
     this.registrar.unregisterAll();
     const failed: string[] = [];
     const pairs: Array<[string, () => void]> = [
       [config.capture, handlers.capture],
-      [config.input, handlers.input]
+      [config.input, handlers.input],
+      [config.panel, handlers.panel]
     ];
     for (const [accelerator, callback] of pairs) {
       if (!accelerator) continue;

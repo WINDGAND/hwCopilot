@@ -1,5 +1,6 @@
 import { net as electronNet } from 'electron';
-import type { ChatMessage, QuestionInfo, QuestionType } from '../../shared/types';
+import type { ChatMessage, QuestionInfo, QuestionType, ReasoningEffort } from '../../shared/types';
+import { LIMITS } from '../../shared/constants';
 import { buildQuestionMessages } from '../answer/prompt';
 
 export class ApiError extends Error {
@@ -20,9 +21,32 @@ export interface ChatOptions extends ApiOptions {
   messages: ChatMessage[];
   jsonMode?: boolean;
   signal?: AbortSignal;
+  /** 'default' leaves the provider's own thinking behaviour untouched. */
+  reasoningEffort?: ReasoningEffort;
+  /** Provider-specific flags merged into the request body (e.g. enable_thinking). */
+  extraBody?: Record<string, unknown>;
+  /** Called when the model reports reasoning before any visible content. */
+  onReasoning?: () => void;
 }
 
-const DEFAULT_TIMEOUT_MS = 60000;
+function chatBody(options: ChatOptions, stream: boolean): Record<string, unknown> {
+  const effort =
+    options.reasoningEffort && options.reasoningEffort !== 'default'
+      ? { reasoning_effort: options.reasoningEffort }
+      : {};
+  return {
+    // Extra parameters go first so they can extend the body but cannot
+    // overwrite the protocol fields this client depends on.
+    ...(options.extraBody ?? {}),
+    model: options.model,
+    messages: sanitizeMessages(options.messages),
+    stream,
+    ...effort,
+    ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
+  };
+}
+
+const DEFAULT_TIMEOUT_MS = LIMITS.REQUEST_TIMEOUT_MS;
 
 function endpoint(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${path}`;
@@ -128,12 +152,7 @@ export async function* streamChat(options: ChatOptions): AsyncGenerator<string> 
     method: 'POST',
     headers: headers(options.apiKey),
     signal: requestSignal(options, options.signal),
-    body: JSON.stringify({
-      model: options.model,
-      messages: sanitizeMessages(options.messages),
-      stream: true,
-      ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
-    })
+    body: JSON.stringify(chatBody(options, true))
   });
 
   if (!response.ok) {
@@ -148,7 +167,10 @@ export async function* streamChat(options: ChatOptions): AsyncGenerator<string> 
 
   for await (const data of sseData(response.body)) {
     if (data === '[DONE]') return;
-    let parsed: { choices?: Array<{ delta?: { content?: string } }>; error?: unknown };
+    let parsed: {
+      choices?: Array<{ delta?: { content?: string; reasoning_content?: string; reasoning?: string } }>;
+      error?: unknown;
+    };
     try {
       parsed = JSON.parse(data);
     } catch (error) {
@@ -157,8 +179,9 @@ export async function* streamChat(options: ChatOptions): AsyncGenerator<string> 
     if (parsed.error !== undefined) {
       throw new ApiError(0, JSON.stringify(parsed.error));
     }
-    const delta = parsed.choices?.[0]?.delta?.content;
-    if (delta) yield delta;
+    const delta = parsed.choices?.[0]?.delta;
+    if (delta?.reasoning_content || delta?.reasoning) options.onReasoning?.();
+    if (delta?.content) yield delta.content;
   }
 }
 
@@ -191,12 +214,7 @@ export async function completeChat(options: ChatOptions): Promise<string> {
     method: 'POST',
     headers: headers(options.apiKey),
     signal: requestSignal(options, options.signal),
-    body: JSON.stringify({
-      model: options.model,
-      messages: sanitizeMessages(options.messages),
-      stream: false,
-      ...(options.jsonMode ? { response_format: { type: 'json_object' } } : {})
-    })
+    body: JSON.stringify(chatBody(options, false))
   });
 
   if (!response.ok) {
@@ -246,7 +264,7 @@ export async function extractQuestion(
     ...options,
     messages: buildQuestionMessages(options.imageDataUrl),
     jsonMode: true,
-    timeoutMs: 30000
+    timeoutMs: LIMITS.QUESTION_TIMEOUT_MS
   });
   const cleaned = content
     .replace(/^\s*```(?:json)?\s*/i, '')

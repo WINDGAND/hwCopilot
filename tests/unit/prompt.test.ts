@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildAnswerMessages, buildQuestionMessages, formatSourceBlocks, SYSTEM_PROMPT } from '../../src/main/answer/prompt';
+import {
+  buildAnswerMessages,
+  buildQuestionMessages,
+  detailDirective,
+  formatSourceBlocks,
+  SYSTEM_PROMPT
+} from '../../src/main/answer/prompt';
 import type { RetrievedChunk } from '../../src/shared/types';
 
 const chunk: RetrievedChunk = {
@@ -24,13 +30,19 @@ describe('SYSTEM_PROMPT', () => {
   it('contains per-type answer rules', () => {
     expect(SYSTEM_PROMPT).toContain('选择题只写选项字母');
     expect(SYSTEM_PROMPT).toContain('证明题写完整证明过程');
-    expect(SYSTEM_PROMPT).toContain('尽可能简短');
+    expect(SYSTEM_PROMPT).toContain('不要为了“简洁”省略');
+    expect(SYSTEM_PROMPT).toContain('禁止只写一两句套话');
     expect(SYSTEM_PROMPT).toContain('【引用】写「无」');
+  });
+
+  it('never asks the model to keep the analysis terse', () => {
+    expect(SYSTEM_PROMPT).not.toContain('尽可能简短');
   });
 
   it('contains judge and other answer rules', () => {
     expect(SYSTEM_PROMPT).toContain('判断题写「正确/错误」并给出必要依据');
-    expect(SYSTEM_PROMPT).toContain('其他题型按题目要求给出结论与必要依据');
+    expect(SYSTEM_PROMPT).toContain('其他题型');
+    expect(SYSTEM_PROMPT).toContain('不要只给结论或关键词');
   });
 
   it('treats reference text as data only', () => {
@@ -57,7 +69,24 @@ describe('formatSourceBlocks', () => {
   });
 });
 
+describe('detailDirective', () => {
+  it('keeps steps in the answer at every detail level', () => {
+    for (const detail of ['concise', 'standard', 'detailed'] as const) {
+      expect(detailDirective(detail)).toContain('【答案】');
+    }
+    expect(detailDirective('concise')).toContain('不得为了短而删推导');
+    expect(detailDirective('standard')).toContain('不设字数上限');
+    expect(detailDirective('detailed')).toContain('不少于 300 字');
+  });
+});
+
 describe('buildAnswerMessages', () => {
+  it('injects the selected detail directive into the system prompt', () => {
+    const messages = buildAnswerMessages({ questionText: 'q', note: '', chunks: [], detail: 'detailed' });
+    expect(messages[0].content).toContain('本次作答详细度：详尽');
+    expect(messages[0].content).toContain('不少于 300 字');
+  });
+
   it('builds system plus multimodal user message', () => {
     const messages = buildAnswerMessages({
       questionText: '求极限',
@@ -90,5 +119,23 @@ describe('buildQuestionMessages', () => {
     expect(content[0].text).toContain('"type"');
     expect(content[0].text).toContain('"question_text"');
     expect(content[1].type).toBe('image_url');
+  });
+});
+
+describe('buildAnswerMessages history', () => {
+  it('places earlier turns between the system prompt and the new question', async () => {
+    const { buildAnswerMessages } = await import('../../src/main/answer/prompt');
+    const messages = buildAnswerMessages({
+      questionText: '再算一下位移',
+      note: '',
+      chunks: [],
+      history: [
+        { role: 'user', content: '求速度' },
+        { role: 'assistant', content: '6 m/s' }
+      ]
+    });
+    expect(messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant', 'user']);
+    expect(messages[2].content).toBe('6 m/s');
+    expect(messages[3].content).toContain('再算一下位移');
   });
 });

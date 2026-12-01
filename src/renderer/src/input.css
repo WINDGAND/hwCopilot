@@ -15,85 +15,134 @@ body {
   -webkit-app-region: drag;
 }
 
+/* The bar is always warm paper; the sampled tone only adds body and edge. */
 .input-bar {
+  --surface: rgba(250, 249, 245, 0.84);
+  --line: rgba(20, 20, 19, 0.07);
+  --line-strong: rgba(20, 20, 19, 0.16);
+  --text: #2b2b28;
+  --placeholder: rgba(43, 43, 40, 0.38);
+  --hint: rgba(95, 92, 85, 0.55);
+  --accent: #a94e33;
+  --caret: #c96442;
+  --send-hover: rgba(201, 100, 66, 0.08);
+  --scroll: rgba(43, 43, 40, 0.18);
+  --scroll-hover: rgba(43, 43, 40, 0.3);
+  --thumb-line: rgba(20, 20, 19, 0.08);
+  --shadow: 0 8px 24px rgba(20, 20, 19, 0.1);
+  position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 12px;
-  height: 100%;
-  padding: 12px;
-  border: 1px solid rgba(250, 249, 245, 0.14);
-  border-radius: 14px;
-  background: rgba(20, 20, 19, 0.86);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(14px);
-  color: #faf9f5;
-  font-family: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, 'Segoe UI', sans-serif;
-}
-
-.thumb {
-  width: 84px;
-  height: 100%;
-  border-radius: 8px;
-  object-fit: cover;
-  opacity: 0.92;
-  -webkit-app-region: no-drag;
-}
-
-.field {
-  display: flex;
-  flex: 1;
   flex-direction: column;
+  gap: 7px;
+  height: 100%;
+  padding: 8px 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px) saturate(1.08);
+  color: var(--text);
+  font-family: 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, 'Segoe UI', sans-serif;
+  user-select: none;
+}
+
+/* On a dark page the paper card needs a little more body and a deeper edge,
+   but it stays a light surface instead of turning into a black slab. */
+.input-bar[data-backdrop='dark'] {
+  --surface: rgba(250, 249, 245, 0.92);
+  --line: rgba(20, 20, 19, 0.12);
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+}
+
+.input-bar[data-outline='true'] {
+  border-color: var(--line-strong);
+}
+
+.editor {
+  display: flex;
   min-width: 0;
-  -webkit-app-region: no-drag;
 }
 
 textarea {
   flex: 1;
+  width: 100%;
+  height: 20px;
   min-height: 0;
+  margin: 0;
+  padding: 0;
   border: none;
   outline: none;
   background: transparent;
-  color: #faf9f5;
-  caret-color: #c96442;
-  font: 14.5px/1.5 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  color: var(--text);
+  caret-color: var(--caret);
+  font: 14px/1.45 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  overflow-y: hidden;
   resize: none;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll) transparent;
 }
 
 textarea::placeholder {
-  color: rgba(250, 249, 245, 0.42);
+  color: var(--placeholder);
+}
+
+textarea::-webkit-scrollbar {
+  width: 6px;
+}
+
+textarea::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+textarea::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--scroll);
+}
+
+textarea::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-hover);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.thumb {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--thumb-line);
+  border-radius: 6px;
+  object-fit: cover;
+  opacity: 0.95;
+  -webkit-app-region: no-drag;
 }
 
 .hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  margin-top: 5px;
-  color: rgba(250, 249, 245, 0.45);
-  font: 400 10px/1.4 'IBM Plex Mono', 'PingFang SC', 'Microsoft YaHei UI', monospace;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hint);
+  font: 400 9.5px/1.35 'IBM Plex Mono', 'PingFang SC', 'Microsoft YaHei UI', monospace;
   letter-spacing: 0.02em;
-}
-
-.hint kbd {
-  padding: 2px 5px;
-  border: 1px solid rgba(250, 249, 245, 0.2);
-  border-bottom-width: 1px;
-  border-radius: 4px;
-  background: rgba(250, 249, 245, 0.08);
-  color: rgba(250, 249, 245, 0.72);
-  font: 400 9px/1 'IBM Plex Mono', monospace;
+  white-space: nowrap;
 }
 
 .send {
-  -webkit-app-region: no-drag;
-  align-self: flex-end;
-  padding: 8px 16px;
+  flex: 0 0 auto;
+  padding: 5px 8px;
   border: 0;
-  border-radius: 10px;
-  background: #faf9f5;
-  color: #141413;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
   cursor: pointer;
-  font: 600 12.5px/1 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font: 600 11.5px/1.3 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  -webkit-app-region: no-drag;
   transition:
     background 0.15s ease,
     opacity 0.15s ease,
@@ -101,7 +150,7 @@ textarea::placeholder {
 }
 
 .send:hover:not(:disabled) {
-  background: #ffffff;
+  background: var(--send-hover);
 }
 
 .send:active:not(:disabled) {
@@ -111,6 +160,65 @@ textarea::placeholder {
 .send:disabled {
   opacity: 0.34;
   cursor: default;
+}
+
+.resize-handle {
+  position: absolute;
+  z-index: 3;
+  -webkit-app-region: no-drag;
+}
+
+.resize-handle.left,
+.resize-handle.right {
+  top: 8px;
+  bottom: 8px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.resize-handle.left {
+  left: 0;
+}
+
+.resize-handle.right {
+  right: 0;
+}
+
+.resize-handle.top,
+.resize-handle.bottom {
+  right: 10px;
+  left: 10px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.resize-handle.top {
+  top: 0;
+}
+
+.resize-handle.bottom {
+  bottom: 0;
+}
+
+.resize-handle.corner {
+  top: 0;
+  right: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nesw-resize;
+}
+
+.resize-handle.corner::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-top: 1px solid var(--hint);
+  border-right: 1px solid var(--hint);
+  border-radius: 0 2px 0 0;
+  opacity: 0.55;
 }
 
 @media (prefers-reduced-motion: reduce) {

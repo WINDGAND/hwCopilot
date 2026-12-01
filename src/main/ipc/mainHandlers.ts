@@ -2,7 +2,8 @@ import { clipboard, dialog, ipcMain } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-import type { AppConfig, ModelConfig } from '../../shared/types';
+import type { AppConfig, GenerationConfig, ModelConfig } from '../../shared/types';
+import { ANSWER_DETAILS, isValidExtraParams, REASONING_EFFORTS } from '../../shared/generation';
 import type {
   BootstrapState,
   ConnectionResult,
@@ -31,7 +32,7 @@ import {
   updateDocumentStatus
 } from '../db/catalog';
 import { createChat, deleteChat, listChats, renameChat } from '../db/chats';
-import { listMessages, searchMessages } from '../db/messages';
+import { listMessages } from '../db/messages';
 import { recreateVectorTable } from '../db/database';
 import { LIMITS } from '../../shared/constants';
 import { ApiError, completeChat, embedTexts, extractQuestion } from '../api/openai';
@@ -85,6 +86,14 @@ function validateModels(models: ModelConfig): void {
   if (!models.baseUrl.trim()) throw new Error('baseUrl 不能为空');
   if (!Number.isInteger(models.embeddingDim) || models.embeddingDim < 32 || models.embeddingDim > 8192) {
     throw new Error('embedding 维度必须是 32–8192 的整数');
+  }
+}
+
+function validateGeneration(generation: GenerationConfig): void {
+  if (!ANSWER_DETAILS.includes(generation.answerDetail)) throw new Error('未知的回答详细度');
+  if (!REASONING_EFFORTS.includes(generation.reasoningEffort)) throw new Error('未知的思考强度');
+  if (!isValidExtraParams(generation.extraParams)) {
+    throw new Error('额外请求参数必须是合法的 JSON 对象，例如 {"enable_thinking": true}');
   }
 }
 
@@ -230,6 +239,7 @@ export function registerMainIpc(deps: MainIpcDeps): void {
 
   ipcMain.handle(CH.mainSaveConfig, (_event, config: AppConfig): SaveConfigResult => {
     validateModels(config.models);
+    validateGeneration(config.generation);
     const previousDim = deps.state.config?.models.embeddingDim;
     const dimChanged = Boolean(deps.state.db && previousDim && previousDim !== config.models.embeddingDim);
 
@@ -367,12 +377,6 @@ export function registerMainIpc(deps: MainIpcDeps): void {
   });
 
   ipcMain.handle(CH.mainGetMessages, (_event, chatId: string) => listMessages(requireDb(deps), chatId));
-
-  ipcMain.handle(CH.mainSearchMessages, (_event, query: string) => {
-    const trimmed = String(query ?? '').trim();
-    if (trimmed.length < 3) return [];
-    return searchMessages(requireDb(deps), trimmed);
-  });
 
   ipcMain.handle(CH.mainCopyText, (_event, text: string) => {
     clipboard.writeText(String(text ?? ''));

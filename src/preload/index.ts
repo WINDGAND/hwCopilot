@@ -2,10 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { PreloadApi } from '../shared/api';
 import { CH, type InputInit, type ProbeEmbeddingInput, type TestConnectionInput } from '../shared/ipc';
 import type { Rect } from '../shared/types';
+import type { ResizeEdge } from '../shared/geometry';
 
 contextBridge.exposeInMainWorld('api', {
   overlay: {
-    getInit: () => ipcRenderer.invoke(CH.overlayInit),
     confirm: (rect: Rect) => ipcRenderer.invoke(CH.overlayConfirm, rect),
     cancel: () => ipcRenderer.invoke(CH.overlayCancel)
   },
@@ -17,10 +17,17 @@ contextBridge.exposeInMainWorld('api', {
       const listener = (_event: unknown, init: InputInit): void => callback(init);
       ipcRenderer.on(CH.inputShow, listener);
       return () => ipcRenderer.off(CH.inputShow, listener);
+    },
+    autoHeight: (height: number) => ipcRenderer.send(CH.inputAutoHeight, height),
+    resizeStart: (edge: ResizeEdge, x: number, y: number) =>
+      ipcRenderer.send(CH.inputResizeStart, { edge, x, y }),
+    resizeMove: (x: number, y: number) => ipcRenderer.send(CH.inputResizeMove, { x, y }),
+    resizeEnd: () => ipcRenderer.send(CH.inputResizeEnd),
+    onRemeasure: (callback: () => void) => {
+      const listener = (): void => callback();
+      ipcRenderer.on(CH.inputRemeasure, listener);
+      return () => ipcRenderer.off(CH.inputRemeasure, listener);
     }
-  },
-  orb: {
-    activate: () => ipcRenderer.send(CH.orbActivate)
   },
   panel: {
     getState: () => ipcRenderer.invoke(CH.panelGetState),
@@ -35,6 +42,15 @@ contextBridge.exposeInMainWorld('api', {
       return () => ipcRenderer.off(CH.panelColor, listener);
     },
     resize: (height: number) => ipcRenderer.send(CH.panelResize, height),
+    dragStart: (x: number, y: number) => ipcRenderer.send(CH.panelDragStart, { x, y }),
+    dragMove: (x: number, y: number) => ipcRenderer.send(CH.panelDragMove, { x, y }),
+    dragEnd: () => ipcRenderer.send(CH.panelDragEnd),
+    resizeStart: (edge: ResizeEdge, x: number, y: number) =>
+      ipcRenderer.send(CH.panelResizeStart, { edge, x, y }),
+    resizeMove: (x: number, y: number) => ipcRenderer.send(CH.panelResizeMove, { x, y }),
+    resizeEnd: () => ipcRenderer.send(CH.panelResizeEnd),
+    focusInput: () => ipcRenderer.send(CH.panelFocusInput),
+    followUp: (text: string) => ipcRenderer.send(CH.panelFollowUp, text),
     setInteractive: (value: boolean) => ipcRenderer.send(CH.panelInteractive, value),
     copy: () => ipcRenderer.send(CH.panelCopy),
     close: () => ipcRenderer.send(CH.panelClose),
@@ -57,7 +73,6 @@ contextBridge.exposeInMainWorld('api', {
     deleteChat: (chatId: string) => ipcRenderer.invoke(CH.mainDeleteChat, chatId),
     selectChat: (chatId: string) => ipcRenderer.invoke(CH.mainSelectChat, chatId),
     getMessages: (chatId: string) => ipcRenderer.invoke(CH.mainGetMessages, chatId),
-    searchMessages: (query: string) => ipcRenderer.invoke(CH.mainSearchMessages, query),
     copyText: (text: string) => ipcRenderer.invoke(CH.mainCopyText, text),
     onMessageUpdated: (callback: (payload: { chatId: string }) => void) => {
       const listener = (_event: unknown, payload: { chatId: string }): void => callback(payload);

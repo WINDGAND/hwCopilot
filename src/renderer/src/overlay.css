@@ -1,0 +1,41 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  cursor: crosshair;
+  user-select: none;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+}
+
+/* The desktop stays visible through this layer; only the selection is drawn. */
+.selection {
+  position: absolute;
+  border: 1px solid #f2a48a;
+  pointer-events: none;
+}
+
+.hint {
+  position: absolute;
+  color: rgba(242, 164, 138, 0.9);
+  font: 400 11px/1.4 'Instrument Sans', 'PingFang SC', 'Microsoft YaHei UI', -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 2px rgba(20, 20, 19, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}

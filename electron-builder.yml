@@ -1,0 +1,27 @@
+appId: com.local.hwcopilot
+productName: hwCopilot
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - resources/**/*
+asarUnpack:
+  - node_modules/better-sqlite3/**
+  - node_modules/sqlite-vec*/**
+  - node_modules/@napi-rs/**
+  - node_modules/pdfjs-dist/**
+extraResources:
+  - from: resources/tray.png
+    to: tray.png
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true

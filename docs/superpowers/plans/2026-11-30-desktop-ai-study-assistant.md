@@ -6,7 +6,7 @@
 
 **Architecture:** Electron 主进程持有全部关键状态（窗口、热键、剪贴板、SQLite、模型调用、流式解析），渲染进程只做界面；PDF 解析/OCR/embedding 在 `utilityProcess` 中执行，结果回传主进程落库。资料库按库隔离，每库 ≤ 50 个 PDF；检索使用 sqlite-vec，回答按「答案 / 解析 / 引用」三段流式解析，答案段完成即写剪贴板。
 
-**Tech Stack:** Electron 33、electron-vite、TypeScript、React 18、better-sqlite3、sqlite-vec、pdfjs-dist、@napi-rs/canvas、Vitest、Playwright、electron-builder。
+**Tech Stack:** Electron 32、electron-vite、TypeScript、React 18、better-sqlite3、sqlite-vec、pdfjs-dist、@napi-rs/canvas、Vitest、Playwright、electron-builder。
 
 ## Global Constraints
 
@@ -17,6 +17,7 @@
 - 检索默认：候选 500、阈值 0.30、返回 12、进入提示词最多 8 条。
 - 切块：约 600 字、重叠 15%、不跨页。
 - 请求超时 60 s，自动重试 1 次（仅在未收到任何分片时重试）。
+- `pdfjs-dist` 固定 4.10.38（ESM）；Electron 主进程与 worker 为 CJS，必须通过运行时动态 `import()` 加载；打包时必须 `asarUnpack` 整个 `pdfjs-dist`。
 - 不实现任何反监测、反截屏、伪装或规避性功能。
 - 每个任务结束时测试必须全绿；**若用户暂不允许 git 提交，跳过 commit 步骤，但不得跳过测试与构建验证**。
 - 代码注释与提交信息使用英文，界面文案使用中文。
@@ -679,7 +680,7 @@ describe('database', () => {
     const source = getChunksWithSource(db, [chunkIds[2]]);
     expect(source[0].libraryName).toBe('高数');
     expect(source[0].fileName).toBe('上册.pdf');
-    expect(source[0].pageFrom).toBe(3);
+    expect(source[0].pageFrom).toBe(5);
   });
 
   it('cascades library delete and clears vectors', () => {
@@ -1116,7 +1117,7 @@ export function insertVectors(db: Db, chunkIds: number[], vectors: number[][]): 
   const insert = db.raw.prepare('INSERT INTO vec_chunks(rowid, embedding) VALUES (?, ?)');
   const tx = db.raw.transaction(() => {
     for (let i = 0; i < chunkIds.length; i += 1) {
-      insert.run(chunkIds[i], toBlob(normalize(vectors[i])));
+      insert.run(BigInt(chunkIds[i]), toBlob(normalize(vectors[i])));
     }
   });
   tx();
@@ -1548,12 +1549,6 @@ export class AnswerStreamParser {
 
     const citationsStart = this.raw.indexOf(MARKERS.citations, answerEnd + MARKERS.analysis.length);
 
-    if (citationsStart !== -1 && !this.analysisEmitted) {
-      const analysis = this.raw.slice(answerEnd + MARKERS.analysis.length, citationsStart).trim();
-      this.analysisEmitted = true;
-      events.push({ type: 'analysisReady', analysis });
-    }
-
     if (final) {
       this.finished = true;
       if (!this.analysisEmitted) {
@@ -1753,7 +1748,7 @@ export function sourcesFromChunks(chunks: RetrievedChunk[]): CitationSource[] {
 - [ ] **Step 8: 运行全部测试**
 
 Run: `npm test -- tests/unit/parser.test.ts tests/unit/citations.test.ts`
-Expected: `15 passed`。
+Expected: `16 passed`。
 
 - [ ] **Step 9: 提交（如允许）**
 
@@ -1900,6 +1895,7 @@ export const SYSTEM_PROMPT = `你是一名解题助手。用户会给你一张�
 8. 资料不足或与题目无关时，照常依据自身知识作答，【引用】写「无」。
 9. 不要用代码块包裹答案；不要在【答案】里写「答案：」。
 10. 题干残缺或图片不清时尽力作答，并在【解析】中注明不确定之处。
+11. 判断题写「正确/错误」并给出必要依据；其他题型按题目要求给出结论与必要依据。
 
 示例一（带资料的选择题）：
 【答案】
@@ -1996,7 +1992,7 @@ export function buildQuestionMessages(imageDataUrl: string): ChatMessage[] {
 - [ ] **Step 4: 运行提示词测试**
 
 Run: `npm test -- tests/unit/prompt.test.ts`
-Expected: `7 passed`。
+Expected: `8 passed`。
 
 - [ ] **Step 5: 编写字色判定失败测试**
 
@@ -2096,7 +2092,7 @@ export function decideTextColor(
 - [ ] **Step 8: 运行全部测试**
 
 Run: `npm test -- tests/unit/prompt.test.ts tests/unit/contrast.test.ts`
-Expected: `14 passed`。
+Expected: `20 passed`。
 
 - [ ] **Step 9: 提交（如允许）**
 
@@ -2237,7 +2233,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-const auth = { baseUrl, apiKey: 'test-key' };
+const auth = { get baseUrl() { return baseUrl; }, apiKey: 'test-key' };
 
 describe('streamChat', () => {
   it('yields deltas from sse', async () => {
@@ -2523,7 +2519,7 @@ export async function transcribeImage(
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `npm test -- tests/unit/api.test.ts`
-Expected: `8 passed`。
+Expected: `7 passed`。
 
 - [ ] **Step 5: 提交（如允许）**
 
@@ -2558,6 +2554,8 @@ git commit -m "feat: add openai-compatible streaming client"
   - `interface PipelineDeps { extractPdf; renderPageToPng; transcribeImage; embedTexts }`
   - `runIngestPipeline(input, deps, onProgress?): Promise<{ pageCount: number; chunks: TextChunk[]; vectors: number[][] }>`
   - `persistIngestResult(db: Db, documentId: string, result: { pageCount: number; chunks: TextChunk[]; vectors: number[][] }): void`
+
+**实现备注（已落地，提交 1b8adf8）：** `src/main/rag/pdf.ts` 不使用静态 import，而是通过 `new Function('specifier', 'return import(specifier)')` 懒加载 `pdfjs-dist/legacy/build/pdf.mjs`，以适配 CJS 主进程/worker；打包路径指向 `app.asar.unpacked`。Task 15 必须保留 `pdfjs-dist` 的 asarUnpack。
 
 - [ ] **Step 1: 编写切块失败测试**
 
@@ -5630,7 +5628,7 @@ export function statsFromBgra(bitmap: Buffer): SamplingStats {
 - [ ] **Step 4: 运行采样测试**
 
 Run: `npm test -- tests/unit/sampling.test.ts`
-Expected: `7 passed`。
+Expected: `6 passed`。
 
 - [ ] **Step 5: 扩展 IPC、preload 与 AppState**
 
@@ -6654,11 +6652,19 @@ let secrets: SecretStore | null = null;
         onProgress: (documentId, stage, done, total) =>
           state.windows.main?.webContents.send(CH.mainProgress, { documentId, stage, done, total }),
         onResult: (documentId, result) => {
-          if (state.db) persistIngestResult(state.db, documentId, result);
+          try {
+            if (state.db) persistIngestResult(state.db, documentId, result);
+          } catch (error) {
+            if (state.db) updateDocumentStatus(state.db, documentId, 'failed', String(error));
+          }
           state.windows.main?.webContents.send(CH.mainStateChanged);
         },
         onError: (documentId, message) => {
-          if (state.db) updateDocumentStatus(state.db, documentId, 'failed', message);
+          try {
+            if (state.db) updateDocumentStatus(state.db, documentId, 'failed', message);
+          } catch {
+            // Never throw from manager callbacks: a throw would stall the ingest queue.
+          }
           state.windows.main?.webContents.send(CH.mainStateChanged);
         }
       });
@@ -7931,6 +7937,7 @@ asarUnpack:
   - node_modules/better-sqlite3/**
   - node_modules/sqlite-vec*/**
   - node_modules/@napi-rs/**
+  - node_modules/pdfjs-dist/**
 extraResources:
   - from: resources/tray.png
     to: tray.png

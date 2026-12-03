@@ -5,3 +5,5 @@ resources/*.png
 build/icon.png
 *.log
 .superpowers/
+test-results/
+playwright-report/
